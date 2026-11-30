@@ -7,7 +7,7 @@
 //   action: { text, click }        button that opens something
 // toggle and pick controls are redrawn after a click and on the 'city-settings' event (dispatchEvent from a module that changed the state elsewhere).
 // Cost in performance: zero for 3D (DOM only, no calls in the render loop).
-import { $, esc } from './utils.js';
+import { $, esc, ago } from './utils.js';
 import { language, t, tn, changeLanguage } from './i18n.js';
 import { openMessage } from './control-center.js';
 import { setSkin, ORIGINAL_KEY, originalCity } from './navigation.js';
@@ -81,6 +81,32 @@ async function sendEscalation(o, path = '') {
   if (r?.ok) { if (!path) escalation = d; return true; }
   toast(d.error || t('app.settings.errorSave')); return false;
 }
+// Agentic Notch (server/notch.js, /api/notch/*): the pairing code from the server and the list of paired apps under the row; refreshed every 10 s while the Mac category is open
+const notch = { devices: null, code: null, timer: 0, hide: 0 };
+async function loadNotch() {
+  try { const r = await fetch('/api/notch/devices', { cache: 'no-store' }); if (r.ok) { notch.devices = (await r.json()).devices; drawNotch(); } } catch {}
+}
+async function pairNotch() {
+  const r = await fetch('/api/notch/pairing', { method: 'POST' }).catch(() => null), d = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok) return toast(d.error || t('app.settings.notch.error'));
+  notch.code = d.code; notch.validTo = d.validTo; drawNotch();
+  clearTimeout(notch.hide); notch.hide = setTimeout(() => { notch.code = null; drawNotch(); }, Math.max(0, d.validTo - Date.now()) + 500);
+  loadNotch();
+}
+async function removeNotch(id) {
+  const r = await fetch('/api/notch/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => null);
+  if (r?.ok) toast(t('app.settings.notch.removed')); else toast((r && (await r.json().catch(() => ({}))).error) || t('app.settings.errorSave'));
+  loadNotch();
+}
+function drawNotch() {
+  const el = document.querySelector('#nsWindow .nsNotch'); if (!el) return;
+  const code = notch.code && Date.now() < notch.validTo ? String(notch.code) : '';
+  const time = code ? new Date(notch.validTo).toLocaleTimeString(language(), { hour: '2-digit', minute: '2-digit' }) : '';
+  const list = notch.devices || [];
+  el.innerHTML = (code ? `<div class="nsNotchCode"><span class="nsP">${esc(t('app.settings.notch.code'))}</span><b>${esc(code.slice(0, 3) + ' ' + code.slice(3))}</b><span class="nsP">${esc(t('app.settings.notch.validTo', { time }))}</span></div>` : '')
+    + (notch.devices && !list.length ? `<div class="nsP">${esc(t('app.settings.notch.none'))}</div>` : '')
+    + list.map((x) => `<div class="nsNotchDev"><div><b>${esc(x.name)}</b>${x.unlocked ? ` <span class="nsP">${esc(t('app.settings.notch.unlocked'))}</span>` : ''}<div class="nsP">${esc(x.lastUsed ? t('app.settings.notch.lastUsed', { when: ago(new Date(x.lastUsed).getTime()) }) : t('app.settings.notch.yetUnused'))}</div></div><button class="btn no" data-nsnr="${esc(x.id)}">${esc(t('app.settings.notch.remove'))}</button></div>`).join('');
+}
 const SETTINGS = [
   { category: 'appearance', nm: 'language', pick: { options: ['en', 'sk'], read: () => language(), write: changeLanguage } },
   { category: 'appearance', nm: 'theme', pick: { options: ['system', 'light', 'dark'], read: () => themePref(), write: chooseTheme } },
@@ -105,6 +131,7 @@ const SETTINGS = [
     action: { label: 'app.settings.escalation.test', click: async () => { if (await sendEscalation({}, '/test')) toast(t('app.settings.escalation.sent')); } } },
   { category: 'alerts', nm: 'bell', 
     pick: { options: ['enabled', 'silent', 'quiet', 'disabled'], read: () => alertState(), write: (v) => chooseAlerts(v) } },
+  { category: 'mac', nm: 'notch', action: { label: 'app.settings.notch.pair', click: pairNotch } },
   { category: 'mac', nm: 'sleep',
     pick: { options: ['common', 'agents', 'never'], read: () => sleep?.mode ?? null, write: (v) => chooseSleep(v) } },
   { category: 'devices', nm: 'mobileDone', 
@@ -148,6 +175,7 @@ function buildWindow() {
     const p = n.element && $(n.element);
     if (p) { if (n.prep) { p.classList.add('nsPrep'); p.setAttribute('role', 'switch'); } r.querySelector('.nsOv').append(p); }
     el.querySelector(`.nsSec[data-category="${n.category}"]`).append(r);
+    if (n.nm === 'notch') { const x = document.createElement('div'); x.className = 'nsNotch'; r.after(x); } // code and paired apps under the row (drawNotch)
   }
   el.addEventListener('click', async (e) => {
     if (e.target === el || e.target.closest('[data-nsz]')) return closeWindow();
@@ -155,6 +183,7 @@ function buildWindow() {
     const vs = e.target.closest('[data-vzs]'); if (vs) return startScheduled(vs);
     const vp = e.target.closest('[data-vzp]'); if (vp) return toggleScheduled(vp);
     const vb = e.target.closest('[data-vb]'); if (vb) { closeWindow(); M.home?.openModule(vb.dataset.vb); setState({ houseTab: 'team' }); refreshPanel(); return; } // scheduled task → the agent's building
+    const nr = e.target.closest('[data-nsnr]'); if (nr) return removeNotch(nr.dataset.nsnr);
     const r = e.target.closest('.nsR'), n = r && SETTINGS.find((x) => x.nm === r.dataset.nm); if (!n) return;
     const v = e.target.closest('[data-nsv]');
     if (v && n.pick) { await n.pick.write(v.dataset.nsv); return drawControl(n); }
@@ -217,6 +246,8 @@ function showCategory(k) {
   for (const s of document.querySelectorAll('#nsWindow .nsSec')) s.hidden = s.dataset.category !== k;
   $('nsHeadline').textContent = categories().find(([x]) => x === k)[1];
   if (k === 'scheduled') showScheduled();
+  clearInterval(notch.timer); notch.timer = 0;
+  if (k === 'mac') { drawNotch(); loadNotch(); notch.timer = setInterval(() => { if ($('nsWindow')?.classList.contains('on') && !document.hidden) loadNotch(); else if (!$('nsWindow')?.classList.contains('on')) { clearInterval(notch.timer); notch.timer = 0; } }, 10000); }
 }
 export function openSettings(category) {
   close(); $('nsWindow').classList.add('on'); showCategory(category || readLS(CATEGORY_KEY)); drawControls(); loadSaving(); loadNames(); loadScribe(); loadSleep(); loadEscalation();

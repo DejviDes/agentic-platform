@@ -1657,6 +1657,13 @@ body.realMode #limits { cursor: pointer; }
 .nsN { font: 600 14px var(--font); }
 .nsP { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin-top: 3px; max-width: 420px; }
 .nsOv { flex: none; display: flex; align-items: center; }
+.nsNotch:empty { display: none; }
+.nsR[data-nm="notch"]:has(+ .nsNotch:not(:empty)) { border-bottom: 0; }
+.nsNotch { padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+.nsNotchCode { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.nsNotchCode b { font: 600 26px/1.2 var(--mono, monospace); letter-spacing: .12em; color: var(--ink); }
+.nsNotchDev { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.nsNotchDev b { font: 600 13px var(--font); }
 .nsOv .nmS { font: 500 12.5px var(--font); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; background: var(--card); white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
 .nsOv span.nmS { border-color: transparent; color: var(--muted); }
 .nsOv .nmS.nsPrep { position: relative; width: 38px; height: 22px; padding: 0; border: 0; border-radius: 11px; background: var(--line); font-size: 0; color: transparent; transition: background .15s; }

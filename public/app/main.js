@@ -11,7 +11,8 @@ import { initPanel, setCrumbs, refreshPanel, refreshTeam, selectAgent, selectHou
 import { addressReady, readAddress, initNavigation, setSkin, openAddress, enterInterior, enterFloor } from './navigation.js';
 import { PERF } from './perf.js';
 import { initSource, loadWorld, SOURCE } from './source.js';
-import { initConnection } from './api.js';
+import { initConnection, NAV, goNavigate } from './api.js';
+import { initPresence } from './presence.js';
 import { initControlCenter, afterRefresh } from './control-center.js';
 import { CONV_STORE } from './api.js';
 import { initPointOut } from './point-out.js';
@@ -27,6 +28,7 @@ import { initLanguage, t as tr, tn as trn } from './i18n.js';
 import { initTheme } from './theme.js';
 
 
+initPresence(); // heartbeat "the City is on screen" for Agentic Notch (also while the card is locked)
 await waitForUnlock(); // city lock: a new card waits for Touch ID (lock.js)
 initTheme(); // theme before the first scene is built
 await loadWorld(); await initLanguage(SOURCE.language); document.title = tr('app.index.title'); // phase 2: BUILDINGS from the server (real folders), sample ones on failure or in demo mode
@@ -94,6 +96,13 @@ else if (location.hash) await openAddress(readAddress()); // #floor, #floor/conv
 // The Workroom is remembered (F5 stays in it): the address #praca/… opens it by itself, without an address (or after the app self-refresh) according to localStorage
 if (!STANDALONE && !workroom && workroomSaved() && (!location.hash || location.hash.startsWith('#work'))) await openWorkroom();
 addressReady(); // from now on the place in the app is written to the address
+{ // Agentic Notch: ?openFloor=<floor id>&openConv=<conversation id> at start (?conv is taken by the standalone window) or a navigate event that came before the app was built
+  const q = new URLSearchParams(location.search), floor = q.get('openFloor');
+  const go = floor ? { floor, conv: q.get('openConv') } : NAV.pending;
+  NAV.ready = true; NAV.pending = null;
+  if (floor) { q.delete('openFloor'); q.delete('openConv'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash); }
+  if (go && !STANDALONE) goNavigate(go);
+}
 if (new URLSearchParams(location.search).has('universal') && active === city && city.universalView) setTimeout(() => city.flyOn(city.universalView.t.clone(), city.universalView.p.clone()), 1200);
 if (new URLSearchParams(location.search).has('control-center') && active === city && city.controlCenterView) setTimeout(() => city.flyOn(city.controlCenterView.t.clone(), city.controlCenterView.p.clone()), 1200);
 

@@ -53,7 +53,7 @@ function processRow(s, r, from) {
   s.calls.set(d.requestId || d.message.id || d.uuid, { t, j: units(u, m), m });
 }
 
-// all transcripts changed since `from`: <project>/<sid>.jsonl and <project>/<sid>/subagents/*.jsonl
+// all transcripts changed since `from`: <project>/<sid>.jsonl, <project>/<sid>/subagents/*.jsonl and <sid>/subagents/workflows/wf_*/agent-*.jsonl
 async function walk(from) {
   const list = [];
   let projects = []; try { projects = await fs.promises.readdir(ROOT, { withFileTypes: true }); } catch { return; }
@@ -67,6 +67,15 @@ async function walk(from) {
         const sub = path.join(dir, x.name, 'subagents');
         let f = []; try { f = await fs.promises.readdir(sub); } catch { continue; }
         for (const n of f) if (n.endsWith('.jsonl')) list.push([path.join(sub, n), x.name]);
+        // 2026-11-29: Workflow agents live one level deeper (subagents/workflows/wf_*/agent-*.jsonl, plus journal.jsonl without
+        // model calls). Without them a workflow's usage was spread by share onto other sessions in the window.
+        let wfs = []; try { wfs = await fs.promises.readdir(path.join(sub, 'workflows'), { withFileTypes: true }); } catch { continue; }
+        for (const w of wfs) {
+          if (!w.isDirectory()) continue;
+          const wd = path.join(sub, 'workflows', w.name);
+          let g = []; try { g = await fs.promises.readdir(wd); } catch { continue; }
+          for (const n of g) if (n.startsWith('agent-') && n.endsWith('.jsonl')) list.push([path.join(wd, n), x.name]);
+        }
       }
     }
   }

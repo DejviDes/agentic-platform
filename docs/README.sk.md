@@ -94,6 +94,7 @@ Všetko beží iba na tvojom počítači (`127.0.0.1`). Tvoje cesty sú vo `worl
 | [docs/sk/SETUP.md](sk/SETUP.md) | nastavenie krok za krokom (postup pre AI aj pre teba) |
 | [docs/sk/USAGE.md](sk/USAGE.md) | ako Mesto používať |
 | [docs/sk/FEATURES.md](sk/FEATURES.md) | všetky funkcie a moduly |
+| [docs/sk/NOTCH.md](sk/NOTCH.md) | Agentic Notch: schvaľovanie kariet agentov z lišty a notchu (macOS) |
 | [CONTRIBUTING.md](../.github/CONTRIBUTING.md) | hlásenie chýb, nápady, pull requesty (po anglicky) |
 
 ## Licencia

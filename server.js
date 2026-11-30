@@ -41,6 +41,7 @@ import { virtualFloor } from './server/virtual-floors.js';
 import { dispatcherContext, setDispatch, verifyTasks, prepareTask, splitTasks, decideTask, startTask, dispatchState, cancelTask } from './server/dispatch.js';
 import { IS_MAC } from './server/platform.js';
 import { LOCK_DISABLED, activity, initLock, unlock, verifyKey, lastCardActivity, watchStream, lock } from './server/lock.js';
+import * as notch from './server/notch.js'; // native macOS app Agentic Notch: pairing, session by signature, presence, navigation (2026-11-29)
 import { exist as existFiles, rawHeaders, filePreview, setFiles, open as openFile, rawFile } from './server/files.js'; // file preview from the chat
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -100,11 +101,16 @@ const onStatusConv = watchStates({
   toApp: (o) => emit({ kind: 'notify', ...o }), // the completion notification is shown by the app window with ?notif=1 (api.js)
   push: MOD.modules.mobile?.sendPush, cardActive: () => Date.now() - lastCardActivity() < 120e3, // push to mobile only when no app tab on the Mac has been active for 2 min
 });
+// City tabs only (not the phone, not the notch): res.who is set when /api/events opens
+const cityTabs = () => [...clients].filter((r) => r.who === 'city').length;
+function sendToCity(event) { const row = `data: ${JSON.stringify(event)}\n\n`; let n = 0; for (const res of clients) if (res.who === 'city') { res.write(row); n++; } return n; }
 function emit(event) {
   if (event.kind === 'conv') { try { onStatusConv(event.conv); } catch (e) { console.warn('notification:', e.message); } try { recomputeSleep(); } catch (e) { console.warn('sleep:', e.message); } } // a conversation state change immediately recomputes Mac sleep
   const row = `data: ${JSON.stringify(event)}\n\n`;
   for (const res of clients) res.write(row);
 }
+
+notch.setNotch({ file: path.join(DATA, 'notch.json'), emit, toCity: sendToCity }); // Agentic Notch: devices in data/notch.json (read lazily, nothing is written in --selftest)
 
 if (SELFTEST) { // modules loaded (the import would fail otherwise), the world was built; check the Control center floor and exit
   if (!world?.buildings?.length && !world?.controlCenter) { console.error(t('server.selftest.withoutWorld')); process.exit(1); }
@@ -283,6 +289,8 @@ const onlyClickCore = () => ({ // a function: texts are composed in the City lan
   '/api/scribe': t('server.onlyClick.scribe'),
   '/api/escalation': t('server.onlyClick.escalation'),
   '/api/escalation/test': t('server.onlyClick.escalation'),
+  '/api/notch/pairing': t('server.onlyClick.notchPairing'),
+  '/api/notch/remove': t('server.onlyClick.notchRemove'),
 });
 
 // Mobile security (2026-11-24, risk from the atlas): tool permissions and cards that change agent rules (memory = CLAUDE.md, hiring = .claude/agents/)
@@ -299,6 +307,9 @@ const handler = async (req, res) => { // also for the mobile gateway (gateway.js
   }
   const url = new URL(req.url, `http://${host}`);
   const post = req.method === 'POST', route = url.pathname, q = (k) => url.searchParams.get(k);
+  // Agentic Notch (notch.js): its own API before the city lock; the ordinary /api/* routes with X-Notch-Token get req.fromMobile like a phone (token + session, allowed routes only).
+  // The Host check above has already run (not through the mobile gateway: it sets req.fromMobile itself and this block is skipped).
+  if (await notch.intercept({ req, res, route, post, body, json, cityTabs })) return;
   // Approvals, cards and commit/push may be sent only by the app page (the browser adds Origin and Sec-Fetch-Site same-origin).
   // An agent could otherwise approve its own card via curl (2026-11-10, guard also in the agents.js hook).
   const onlyClick = { ...onlyClickCore(), ...MOD.onlyClick }[route]; // core addresses + enabled modules
@@ -311,6 +322,9 @@ const handler = async (req, res) => { // also for the mobile gateway (gateway.js
       const r = await unlock(); return json(res, r.ok ? 200 : 401, r);
     }
     if (post && route === '/api/lock/lock') { lock(req, url); return json(res, 200, { ok: true }); }
+    if (post && route === '/api/presence') { // the City tab is on screen (heartbeat): an exception to the lock (a locked tab is on screen too), the Host/Origin check above applies
+      try { return json(res, 200, notch.setPresence(await body(req))); } catch (e) { return json(res, 400, { error: e.message }); }
+    }
     if (route.startsWith('/api/') && !req.fromMobile && !verifyKey(req, url)) return json(res, 401, { error: t('server.lock.locked'), locked: true });
     if (post && route === '/api/lock/activity') { activity(req, url); return json(res, 200, { ok: true }); }
     if (route === '/api/world') {
@@ -324,7 +338,7 @@ const handler = async (req, res) => { // also for the mobile gateway (gateway.js
     if (route === '/api/world/message') return json(res, 200, listMessages(WORLD_JSON)); // Floor management: all candidates including hidden and archived (floor-admin.js)
     if (post && route === '/api/language') { // City language: writes `language` to world.json (other keys stay) and applies right away to server texts and agent prompts
       if (req.fromMobile) return json(res, 403, { error: t('server.language.mobile') });
-      try { const d = await body(req); changeLanguage(WORLD_JSON, d?.language); world = buildWorld({ fileSettings: WORLD_JSON }); return json(res, 200, { ok: true, language: language() }); } catch (e) { return json(res, e.code || 400, { error: e.message }); }
+      try { const d = await body(req); changeLanguage(WORLD_JSON, d?.language); world = buildWorld({ fileSettings: WORLD_JSON }); emit({ kind: 'language', language: language() }); return json(res, 200, { ok: true, language: language() }); } catch (e) { return json(res, e.code || 400, { error: e.message }); }
     }
     if (post && route === '/api/world/floor') {
       try { return json(res, 200, changeFloor(WORLD_JSON, await body(req))); } catch (e) { return json(res, e.code || 400, { error: e.message }); }
@@ -345,7 +359,10 @@ const handler = async (req, res) => { // also for the mobile gateway (gateway.js
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write(': ahoj\n\n');
       res.notif = q('notif') === '1'; // an app window with 🔔 on and browser notifications allowed shows them itself
-      clients.add(res); withoutClient = Date.now(); if (!req.fromMobile) watchStream(req, url, res); // the mobile stream is closed by the gateway when the session expires
+      res.who = req.fromMobile ? (req.fromMobile.notch ? 'notch' : 'mobile') : 'city';
+      if (req.fromMobile?.notch) notch.watchStream(res, req.fromMobile.id); // the notch stream ends when the device is removed
+      clients.add(res); withoutClient = Date.now(); if (!req.fromMobile) watchStream(req, url, res);
+      if (res.who === 'city') { const nav = notch.takePending(); if (nav) res.write(`data: ${JSON.stringify(nav)}\n\n`); } // navigation from the notch that found no City tab (30 s) // the mobile stream is closed by the gateway when the session expires
       if (!LIMITS.time || Date.now() - LIMITS.time > 55000) loadLimits(emitLimits);
       req.on('close', () => clients.delete(res));
       return;
@@ -501,6 +518,9 @@ const handler = async (req, res) => { // also for the mobile gateway (gateway.js
         return json(res, 404, { error: t('server.http.unknownActionChronicler') });
       } catch (e) { return json(res, e.code || 400, { error: e.message }); }
     }
+    if (route === '/api/notch/devices' && !post) return json(res, 200, { devices: notch.list(), pairing: notch.pairingState() }); // Settings › Mac › Agentic Notch
+    if (post && route === '/api/notch/pairing') { try { return json(res, 200, notch.pairingRequest()); } catch (e) { return json(res, e.code || 400, { error: e.message, ...(e.wait_s ? { wait_s: e.wait_s } : {}) }); } }
+    if (post && route === '/api/notch/remove') { try { return json(res, 200, notch.remove((await body(req)).id)); } catch (e) { return json(res, e.code || 400, { error: e.message }); } }
     if (route === '/api/escalation' || route === '/api/escalation/test') { // phone push for long waiting (escalation.js), Settings window → Notifications
       if (!post) return json(res, 200, escalationState());
       try {

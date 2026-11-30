@@ -105,6 +105,9 @@ export const messageNewSession = (d) => api('/api/new-session', d); // card "sta
 export const messageApp = (d) => api('/api/claude-app', d); // card "start in the Claude app": the server opens a deep link (2026-11-16)
 
 // ---------- events ----------
+// navigation from Agentic Notch (event `navigate` { floor (server id), conv }, or ?openFloor=…&openConv=… at start): the same way as a click in the command palette
+export const NAV = { ready: false, pending: null };
+export const goNavigate = (e) => import('./command-palette.js').then((m) => m.openConvWhere({ floor: e.floor, id: e.conv || null }));
 function apply(e) {
   if (e.type === 'sorting' || e.kind === 'sorting') return M.home?.onEventSorting(e); // Sorting center: the new state is reloaded
   if (e.type === 'house' || e.kind === 'house') return M.home?.onEventHouse(e); // My house: the house agent or the journal changed
@@ -151,6 +154,8 @@ function apply(e) {
     case 'file': case 'showFile': CONV_STORE.listen.forEach((f) => f(e.kind, e)); break; // agent wrote a file (file-view.js: refreshes the preview), without KS.ver, so the chat is not redrawn
     case 'workflows': setFloorRuns(e.floor, e.runs); signal('workflows', e); break; // Workflow runs on a floor (workflows.js, server workflow-runs.js)
     case 'control-center': onEventControlCenter(e); break; // server code change or commit → new git state in the bar
+    case 'navigate': if (NAV.ready) goNavigate(e); else NAV.pending = e; break; // Agentic Notch: open this floor and conversation (until the app is built it waits in NAV.pending, main.js)
+    case 'presence': break; // is the City on screen: only for Agentic Notch, the app ignores it
   }
 }
 

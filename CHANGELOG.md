@@ -2,6 +2,13 @@
 
 Every release has its own version (a `vX.Y.Z` tag in the repository). Update with `npm run update`, which downloads only the changes and shows you what is new. Y goes up with new features, Z with fixes.
 
+## 0.3.1 (2026-11-30)
+
+- **Agentic Notch (macOS):** a small native app in the menu bar and in a strip around the notch. When the city is not on screen, it shows what waits for you and which agents are working, and lets you approve agent cards (tools, plans, server restart, questions, notes, new employees, delegation) or send a short reply.
+- **Touch ID:** every approval from the notch is signed by a key in the Mac's Secure Enclave and unlocked with Touch ID or your Mac password; the unlock ends when the Mac locks or after 30 minutes without use.
+- **Pairing:** Settings › Mac › Agentic Notch shows a one-time code and the list of paired apps, where you can remove them. **Open in the City** from the notch brings the city to the front at that conversation.
+- The app follows the city language (English or Slovak). Build and pairing steps: [docs/NOTCH.md](docs/NOTCH.md). On Linux and Windows nothing changes, the Mac settings stay hidden.
+
 ## 0.3.0 (2026-11-30)
 
 - **Dark mode:** choose System, Light or Dark in Settings › Appearance. The panels and the 3D city switch together.

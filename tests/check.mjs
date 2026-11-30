@@ -51,7 +51,7 @@ function staticParts() {
   const r = spawnSync(process.execPath, ['server.js', '--selftest'], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
   write('server.js --selftest', r.status === 0, r.status === 0 ? '' : `code ${r.status}: ${((r.stderr || r.stdout || '').trim().split('\n').pop() || '').slice(0, 140)}`);
   // unit tests of the modules' server parts (no Claude, no network, temp dirs); a missing file = package without that module, the test is skipped
-  const TESTS = [['Task office', 'task-office'], ['Today', 'today'], ['Mail', 'mail'], ['Mail v2 (pass)', 'mail-pass'], ['Library', 'library'], ['Garden', 'garden'], ['Playground', 'playground'], ['Postman', 'postman'], ['Mac sleep', 'sleep'], ['Escalation (phone push)', 'escalation'], ['Scheduler (gate)', 'scheduler'], ['Mobile gateway', 'gateway'], ['Agent guards (secrets, Always allow)', 'guards'], ['Brain (activity, orphans)', 'brain'], ['Scribe and Chronicler', 'scribe'], ['Data migration', 'migrate'], ['Platform', 'platform'],
+  const TESTS = [['Task office', 'task-office'], ['Today', 'today'], ['Mail', 'mail'], ['Mail v2 (pass)', 'mail-pass'], ['Library', 'library'], ['Garden', 'garden'], ['Playground', 'playground'], ['Postman', 'postman'], ['Mac sleep', 'sleep'], ['Escalation (phone push)', 'escalation'], ['Scheduler (gate)', 'scheduler'], ['Mobile gateway', 'gateway'], ['Agentic Notch (pairing, session, presence)', 'notch'], ['Agent guards (secrets, Always allow)', 'guards'], ['Brain (activity, orphans)', 'brain'], ['Scribe and Chronicler', 'scribe'], ['Data migration', 'migrate'], ['Platform', 'platform'],
     // EN/SK texts are mandatory: same keys and placeholders in both languages (a missing translation stops the check)
     ['Translation (server)', 'translation'], ['Translation (app)', 'translation-app'], ['Translation (Home)', 'translation-home'], ['Translation (Home app)', 'translation-home-app'], ['Translation (Mail)', 'translation-mail'], ['Translation (mobile)', 'translation-mobile']];
   for (const [title, file] of TESTS) {
@@ -82,7 +82,8 @@ async function app() {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5 });
     const posts = [], errors = [];
     // read-only: every POST (also PUT/DELETE/PATCH) is dropped and recorded
-    await ctx.route('**/*', (route) => { const m = route.request().method(); if (m !== 'GET' && m !== 'HEAD') { posts.push(`${m} ${new URL(route.request().url()).pathname}`); return route.abort(); } return keySelftest && route.request().url().startsWith(new URL(URL_APP).origin + '/') ? route.continue({ headers: { ...route.request().headers(), 'x-city-key': keySelftest } }) : route.continue(); });
+    await ctx.route('**/*', (route) => { const m = route.request().method(); if (m !== 'GET' && m !== 'HEAD' && !(m === 'POST' && new URL(route.request().url()).pathname === '/api/presence')) { // /api/presence = heartbeat "the City is on screen" (presence.js), writes nothing to disk
+    posts.push(`${m} ${new URL(route.request().url()).pathname}`); return route.abort(); } return keySelftest && route.request().url().startsWith(new URL(URL_APP).origin + '/') ? route.continue({ headers: { ...route.request().headers(), 'x-city-key': keySelftest } }) : route.continue(); });
     const page = await ctx.newPage();
     page.on('console', (m) => { if (m.type() === 'error' && !/favicon/i.test(m.text() + (m.location()?.url || ''))) errors.push(m.text().slice(0, 140)); });
     page.on('pageerror', (e) => errors.push('exception: ' + String(e.message).slice(0, 140)));

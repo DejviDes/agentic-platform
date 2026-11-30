@@ -60,6 +60,7 @@ A catalog of everything the city can do. During setup the AI explains from here 
 | **Notifications** | Sound and notification when an agent waits or finishes; quiet mode and "quiet until". | all (in the window), macOS (also without the window) | done |
 | **Usage** | Estimated cost of a message and subscription limits (5 h, week); Saving level (High, Medium, Low). | all | done |
 | **Dictation** | Microphone in the message field, transcribed locally with Whisper (mlx). | macOS with Apple silicon | done, optional |
+| **Agentic Notch** | Native app in the menu bar and around the notch: approve agent cards while the city is not on screen, unlocked with Touch ID. [docs/NOTCH.md](NOTCH.md) | macOS with Apple silicon | done, optional |
 | **Lock** | Lock the city, unlock with Touch ID or the Mac password. | macOS | done, optional |
 | **Background service** | The server starts after login and again after a crash. | macOS (launchd); Linux and Windows by the setup guide | done, optional |
 | **Report a bug** (U) | Writes a report with context for the Control center. | all | done |

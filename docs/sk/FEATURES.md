@@ -60,6 +60,7 @@ Katalóg všetkého, čo Mesto vie. AI pri nastavení odtiaľto vysvetľuje, čo
 | **Upozornenia** | Zvuk a notifikácia, keď agent čaká alebo skončí; tichý režim a „ticho do“. | všetky (v okne), macOS (aj bez okna) | hotové |
 | **Spotreba** | Odhad spotreby pri správe a limity predplatného (5 h, týždeň); Úroveň šetrenia (vysoká, stredná, nízka). | všetky | hotové |
 | **Diktovanie** | Mikrofón v poli správy, prepis lokálne cez Whisper (mlx). | macOS s čipom Apple | hotové, voliteľné |
+| **Agentic Notch** | Natívna appka v lište a okolo notchu: schvaľovanie kariet agentov, keď Mesto nie je na obrazovke, odomknutie cez Touch ID. [NOTCH.md](NOTCH.md) | macOS s čipom Apple | hotové, voliteľné |
 | **Zámok** | Zamknúť Mesto, odomknutie cez Touch ID alebo heslo k Macu. | macOS | hotové, voliteľné |
 | **Služba na pozadí** | Server sa spustí po prihlásení a po páde znova. | macOS (launchd); Linux a Windows podľa sprievodcu | hotové, voliteľné |
 | **Nahlásiť chybu** (U) | Zapíše hlásenie s kontextom pre centrálu. | všetky | hotové |

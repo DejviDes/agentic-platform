@@ -94,6 +94,7 @@ Everything runs on your computer only (`127.0.0.1`). Your paths are in `world.js
 | [docs/SETUP.md](docs/SETUP.md) | setup step by step (instructions for the AI and for you) |
 | [docs/USAGE.md](docs/USAGE.md) | how to use the city |
 | [docs/FEATURES.md](docs/FEATURES.md) | all features and modules |
+| [docs/NOTCH.md](docs/NOTCH.md) | Agentic Notch: approve agent cards from the menu bar and the notch (macOS) |
 | [CONTRIBUTING.md](.github/CONTRIBUTING.md) | bug reports, ideas, pull requests |
 | [docs/sk/](docs/sk/SETUP.md) | Slovak documentation |
 
