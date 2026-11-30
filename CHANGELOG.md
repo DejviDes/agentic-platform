@@ -2,6 +2,10 @@
 
 Every release has its own version (a `vX.Y.Z` tag in the repository). Update with `npm run update`, which downloads only the changes and shows you what is new. Y goes up with new features, Z with fixes.
 
+## 0.3.2 (2026-11-30)
+
+- The automatic checks of Agentic Notch pass on Linux and Windows too (0.3.1 had the same features, only its test failed there).
+
 ## 0.3.1 (2026-11-30)
 
 - **Agentic Notch (macOS):** a small native app in the menu bar and in a strip around the notch. When the city is not on screen, it shows what waits for you and which agents are working, and lets you approve agent cards (tools, plans, server restart, questions, notes, new employees, delegation) or send a short reply.

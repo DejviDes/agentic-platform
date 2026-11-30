@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mesto-notch-'));
@@ -17,8 +17,9 @@ const file = path.join(tmp, 'notch.json');
 const realNow = Date.now; let skew = 0; Date.now = () => realNow() + skew; // shifts the time for session, challenge and pending expiry
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-const N = await import(path.join(ROOT, 'server', 'notch.js'));
-const Z = await import(path.join(ROOT, 'server', 'devices.js'));
+const N = await import(pathToFileURL(path.join(ROOT, 'server', 'notch.js')).href); // file URL: a plain path is not a valid import on Windows
+const devicesJs = path.join(ROOT, 'server', 'devices.js'); // mobile module, not in every package: its part of the test is skipped without it
+const Z = fs.existsSync(devicesJs) ? await import(pathToFileURL(devicesJs).href) : null;
 const emitted = [], clients = new Set();
 const emit = (e) => { emitted.push(e); for (const r of clients) r.write(`data: ${JSON.stringify(e)}\n\n`); };
 const toCity = (e) => { let n = 0; for (const r of clients) if (r.who === 'city') { r.write(`data: ${JSON.stringify(e)}\n\n`); n++; } return n; };
@@ -149,6 +150,7 @@ await eq(request('POST', '/notch/api/lock', { headers: tok(token, s3) }), 200, '
 await eq(request('POST', '/api/card', { headers: tok(token, s3), body: { id: 'x' } }), 401, 'after lock');
 
 // ---------- separation from the mobile devices (devices.js, gateway.js) ----------
+if (Z) {
 const notices = [];
 Z.setDevices({ file: path.join(tmp, 'devices.json'), rpId: 'test.local', port: 1, notify: (o) => notices.push(o), blockMs: 0 });
 Z.pairingRequest('Phone');
@@ -159,6 +161,7 @@ assert.ok(!Z.list().some((d) => d.id === deviceId), 'the notch is not in the pho
 assert.equal(N.deviceByToken(mobile.token), null, 'a phone token is not a notch device');
 await eq(request('GET', '/notch/api/me', { headers: tok(mobile.token) }), 401, 'phone token on the notch API');
 await eq(request('GET', '/api/state', { headers: tok(mobile.token) }), 401, 'phone token with X-Notch-Token');
+}
 // a request that already came through the mobile gateway (req.fromMobile) is left alone, even with a notch header
 assert.equal((await eq(request('GET', '/api/state', { headers: { ...tok(token), 'x-test-mobile': '1' } }), 200, 'via the gateway')).json.fromMobile.notch, undefined);
 
