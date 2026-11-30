@@ -2,6 +2,12 @@
 
 Every release has its own version (a `vX.Y.Z` tag in the repository). Update with `npm run update`, which downloads only the changes and shows you what is new. Y goes up with new features, Z with fixes.
 
+## 0.3.4 (2026-11-30)
+
+- New screenshots and animations in the README showing the current look.
+- The Dispatch floor shows its English name in the Workroom and in lists (it was shown in Slovak).
+- The "WAITING" badge in Task status is no longer cut off.
+
 ## 0.3.3 (2026-11-30)
 
 - The automatic checks of Agentic Notch pass on Windows too (the test no longer expects Unix file permissions there).

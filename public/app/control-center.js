@@ -10,7 +10,7 @@ import { refreshPanel, toast } from './panel.js';
 import { convStateRefresh, openConv } from './conversations.js';
 import { setEditor, editorText } from './editor.js';
 import { enterFloor } from './navigation.js';
-import { dispatchRunning, dispatchRefresh, saveDispatchState } from './dispatch.js';
+import { dispatchRunning, dispatchRefresh, saveDispatchState, DISPATCH_NAME } from './dispatch.js';
 import { ico } from './icons.js';
 import { DEMO_CONTROL_CENTER_NAME } from './demo-data.js';
 import { locale, t as tr, tn } from './i18n.js';
@@ -21,7 +21,7 @@ export const CONTROL_CENTER = {
   expand: false, diff: null, commit: false, msg: '', outside: new Set(), running: false, push: false, // bar UI (outside = files unchecked from the commit)
 };
 // The floor id of the center stays 'Riadiaca centrála' (a key on the server and in data/), only its displayed name is translated.
-export const floorLabel = (n) => (n && n === CONTROL_CENTER.n ? tr('app.city.controlCenterFull') : n || '');
+export const floorLabel = (n) => (n && n === CONTROL_CENTER.n ? tr('app.city.controlCenterFull') : n && n === DISPATCH_NAME ? tr('app.main.dispatch') : n || ''); // also the Dispatch floor (its id 'Dispečing' is a key, only the label is translated)
 export const isControlCenter = (n) => n === CONTROL_CENTER.n || (!isReal() && !!n && n === DEMO_CONTROL_CENTER_NAME()); // demo in English: 'Control center' (demo-data.js)
 const onControlCenter = () => active?.kind === 'floor' && isControlCenter(active.n);
 

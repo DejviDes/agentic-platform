@@ -8,7 +8,7 @@
 
 > Stav: **alfa**. Beží lokálne na tvojom počítači, na tvojom predplatnom Claude. Rozhranie je po anglicky s prepínačom do slovenčiny (Nastavenia › Vzhľad alebo `"language": "sk"` vo `world.json`).
 
-![Mesto s ukážkovými dátami: tri budovy projektov a v strede Mozog, vpravo stav úloh s jednou úlohou, ktorá čaká na schválenie](images/city-demo.png)
+![Mesto s ukážkovými dátami: budovy Study, Work, Projects a Control center a v strede Mozog, vpravo stav úloh s jednou úlohou, ktorá čaká na schválenie](images/city-demo.png)
 
 *Snímka zo zabudovaných ukážkových dát (appka bez servera ukazuje ukážkové mesto).*
 

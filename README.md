@@ -8,7 +8,7 @@
 
 > Status: **alpha**. Runs locally on your computer, on your own Claude subscription. The interface is in English, with a switch to Slovak.
 
-![The city with demo data: three buildings of projects and the Brain in the middle, on the right the task status with one task waiting for approval](docs/images/city-demo.png)
+![The city with demo data: the buildings Study, Work, Projects and the Control center with the Brain in the middle, on the right the task status with one task waiting for approval](docs/images/city-demo.png)
 
 *Screenshot from the built-in demo data (the app shows a sample city when no server is running).*
 
