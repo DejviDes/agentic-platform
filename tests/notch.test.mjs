@@ -94,7 +94,7 @@ const { token, deviceId } = paired.json; assert.ok(token.length >= 40 && deviceI
 await eq(request('POST', '/notch/api/pair/confirm', { body: { code, name: 'Mac', publicKey: raw } }), 410, 'a code is single-use');
 const stored = fs.readFileSync(file, 'utf8');
 assert.ok(!stored.includes(token), 'the token is stored only as a hash'); assert.ok(stored.includes(crypto.createHash('sha256').update(token).digest('hex')));
-assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'data file 0600');
+if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'data file 0600'); // Windows has no Unix file modes
 assert.deepEqual(N.list().map((d) => [d.name, d.kind]), [['Test MacBook', 'notch']]);
 
 // ---------- me, challenge, session ----------

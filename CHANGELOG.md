@@ -2,9 +2,13 @@
 
 Every release has its own version (a `vX.Y.Z` tag in the repository). Update with `npm run update`, which downloads only the changes and shows you what is new. Y goes up with new features, Z with fixes.
 
+## 0.3.3 (2026-11-30)
+
+- The automatic checks of Agentic Notch pass on Windows too (the test no longer expects Unix file permissions there).
+
 ## 0.3.2 (2026-11-30)
 
-- The automatic checks of Agentic Notch pass on Linux and Windows too (0.3.1 had the same features, only its test failed there).
+- The automatic checks of Agentic Notch pass on Linux and macOS (0.3.1 had the same features, only its test failed there).
 
 ## 0.3.1 (2026-11-30)
 
