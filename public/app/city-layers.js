@@ -63,7 +63,7 @@ export function buildCityLayers() {
     else S.mesh(g, S.cylG(B.r + 0.8, 0.04, B.type === 'hex' ? 6 : 64), S.mat(mix(B.c, 0.9)), B.x, 0.02, B.z, { edge: null, shadow: false });
   }
   if (home.length) S.mesh(g, S.boxG(9.2, 0.04, 7.8), S.mat(mix(HOME_C, 0.9)), 9.5, 0.02, 22, { edge: null, shadow: false });
-  for (const [cx, cz] of paths) { S.path(g, BRAIN_XZ, [cx, BRAIN_XZ[1]], 0.34, '#e4e1d8'); S.path(g, [cx, BRAIN_XZ[1]], [cx, cz], 0.34, '#e4e1d8'); }
+  for (const [cx, cz] of paths) { S.path(g, BRAIN_XZ, [cx, BRAIN_XZ[1]], 0.34, '#e3e3e3'); S.path(g, [cx, BRAIN_XZ[1]], [cx, cz], 0.34, '#e3e3e3'); }
   S.houses(g, slotsHouses());
 
   // ---------- boards ----------
@@ -311,6 +311,7 @@ export function buildCityLayers() {
       S.animatePulse(t);
     },
     dispose() {
+      S.release(); scene.userData.unregisterTheme?.();
       WORLD.listen.delete(listener); removeEventListener('city-rotation', onRotation); controls?.dispose();
       for (const f of flows.values()) f.cancel(); flows.clear(); for (const x of temporary) x.f.cancel(); temporary.length = 0;
       const el = document.getElementById('vrControls'); if (el) el.hidden = true;

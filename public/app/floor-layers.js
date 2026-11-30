@@ -14,7 +14,8 @@ import { css2d, mouse, ray } from './scene-base.js';
 import { refreshTeam, selectAgent } from './panel.js';
 import { newConvWith } from './conversations.js';
 import { floorId, CONV_STORE, isReal } from './api.js';
-import { agentIcon } from './icons.js';
+import { agentIcon, ico } from './icons.js';
+import { workflowAgents } from './workflows.js';
 import { rotationEnabled, rotationSpeed } from './city-layers.js';
 import { CONTROL_CENTER_C, BRAIN_C, OK, mix, agentPalette, rigCamera, rng, pool, sceneLayers, agentState, darken, boardHeight } from './layers-kit.js';
 
@@ -31,7 +32,7 @@ export function buildFloorLayers(n) {
   const palette = agentPalette(color), colorAg = (i) => (i === 0 ? color : palette[(i - 1) % palette.length]);
 
   // ---------- floor board, paths, areas under agents, Brain in the corner, surroundings ----------
-  S.mesh(g, S.boxG(SD, 0.42, SD), S.mat('#fbfaf6'), 0, -0.21, 0, { shadow: false });
+  S.mesh(g, S.boxG(SD, 0.42, SD), S.mat('#fbfbfb'), 0, -0.21, 0, { shadow: false });
   S.mesh(g, S.boxG(SD, 0.14, SD), S.mat(color), 0, -0.49, 0, { edge: null, shadow: false });
   S.mesh(g, S.cylG(R + 1.2, 0.02), S.mat(mix(color, 0.93)), 0, 0.01, 0, { edge: null, shadow: false });
   const position = team.map((_, i) => { const u = Math.PI / 8 + (i * 2 * Math.PI) / Math.max(count, 1); return [Math.cos(u) * R, Math.sin(u) * R]; });
@@ -65,10 +66,11 @@ export function buildFloorLayers(n) {
     const pid = floorId(n), from = new Date().setHours(0, 0, 0, 0), counts = new Map(), real = isReal() && pid;
     if (real) { for (const k of CONV_STORE.conv.values()) if (k.floor === pid && !k.hidden && (k.changed || k.created || 0) >= from) counts.set(k.agent || 'lead', (counts.get(k.agent || 'lead') || 0) + 1); }
     else for (const u of WORLD.tasks) if (u.p === n) counts.set(u.a, (counts.get(u.a) || 0) + 1);
+    const W = real ? workflowAgents(P, pid) : { byAgent: new Map(), generic: [] }; wfGeneric = W.generic.map((w) => w.label + '|' + w.phase);
     return P.agents.map((a, i) => {
-      const s = agentState(a.status), conv = (real ? counts.get(i === 0 ? 'lead' : a.k) : counts.get(i)) || 0, u = a.task;
+      const wf = (W.byAgent.get(i) || []).map((w) => w.label), s0 = agentState(a.status), s = s0 === 'i' && wf.length ? 'w' : s0, conv = (real ? counts.get(i === 0 ? 'lead' : a.k) : counts.get(i)) || 0, u = a.task;
       const plan = s !== 'i' && u?.plan?.n ? { h: Math.min(u.plan.h, 7), n: Math.min(u.plan.n, 8) } : null;
-      return { s, conv, vys: Math.max(1, Math.min(7, conv)), plan, status: a.status, step: plan ? u.step || '' : '' };
+      return { s, conv, vys: Math.max(1, Math.min(7, conv)), plan, status: a.status, step: plan ? u.step || '' : '', wf };
     });
   }
   function buildDyn() {
@@ -92,16 +94,30 @@ export function buildFloorLayers(n) {
     });
     if (V.s === 'w') flows.push(S.flow(dyn, V3(0, topIn, 0), mz.clone(), BRAIN_C, 2));
     hlKey = '';
+    placeWfCards();
+  }
+  // generic Workflow agents (label without a matching employee): small cards on an inner ring around the lead, at most 8 + "+N"
+  let wfGeneric = [], wfCards = [];
+  function placeWfCards() {
+    for (const c of wfCards) g.remove(c.o); wfCards = [];
+    const MAX = 8, list = wfGeneric.slice(0, MAX), more = wfGeneric.length - list.length, r = Math.max(2.6, R * 0.68), m = list.length + (more > 0 ? 1 : 0);
+    list.concat(more > 0 ? [`+${more}|`] : []).forEach((x, j) => {
+      const [label, phase] = x.split('|'), u = -Math.PI / 8 + (j * 2 * Math.PI) / Math.max(m, 1);
+      const [el, o] = css2d(`<div class="ln"></div><div class="kk"><div class="av wf">${ico('person')}</div><div class="tx"><b>${esc(label)}</b>${phase ? `<span><i style="background:var(--running)"></i>${esc(phase)}</span>` : ''}</div></div>`, 'vrAg wfAg');
+      el.title = _t('app.wf.agentTip');
+      o.position.set(Math.cos(u) * r, 0.25, Math.sin(u) * r); g.add(o); wfCards.push({ o });
+    });
   }
   function drawCards() {
     P.agents.forEach((a, i) => {
       const st = states[i], c = colorAg(i), dot = st.s === 'w' ? OK : st.s === 'c' ? c : '#cfccc3';
-      const txt = st.plan ? _t('app.floor.step', { h: st.plan.h + 1, n: st.plan.n }) : STATUS_AG[a.status] || (i === 0 ? _t('app.floor.lead') : _t('app.floor.free')); // the full step text is in the card's title
+      const wfTxt = st.wf.length ? (st.wf.length === 1 ? st.wf[0] : _t('app.wf.inWorkflow', { n: st.wf.length })) : '';
+      const txt = st.plan ? _t('app.floor.step', { h: st.plan.h + 1, n: st.plan.n }) : STATUS_AG[a.status] || wfTxt || (i === 0 ? _t('app.floor.lead') : _t('app.floor.free')); // the full step text is in the card's title
       const today = st.conv ? ` · ${_t('app.floor.today', { n: st.conv })}` : '';
       const html = `<div class="ln"></div><div class="kk"><div class="av" style="background:${mix(c, 0.82)};color:${darken(c, 0.2)}">${agentIcon(a)}</div>`
         + `<div class="tx"><b>${esc(a.name)}</b><span><i style="background:${dot}"></i>${esc(txt)}${today}</span></div>`
         + `<div class="ak"><button data-action="chat" title="${esc(_t('app.floor.chatTitle'))}">${_t('app.floor.chat')}</button><button data-action="task" title="${esc(_t('app.floor.taskTitle'))}">${_t('app.floor.task')}</button></div></div>`;
-      const tip = [a.role, st.step && `${_t('app.floor.step', { h: st.plan.h + 1, n: st.plan.n })}: ${st.step}`].filter(Boolean).join('\n');
+      const tip = [a.role, st.step && `${_t('app.floor.step', { h: st.plan.h + 1, n: st.plan.n })}: ${st.step}`, st.wf.length && `Workflow: ${st.wf.join(', ')}`].filter(Boolean).join('\n');
       const K = cards[i]; if (K.html !== html) { K.html = html; K.el.innerHTML = html; } if (K.tip !== tip) { K.tip = tip; K.el.title = tip; }
     });
   }
@@ -124,7 +140,7 @@ export function buildFloorLayers(n) {
   addEventListener('city-rotation', onRotation);
   const vis = P.agents.map((a) => ({ a, el: document.createElement('div') })); // panel.js refreshTeam writes figure labels into v.el; here the cards draw them
   let last = -1;
-  states = detectStates(); sig = JSON.stringify(states); buildDyn(); drawCards();
+  states = detectStates(); sig = JSON.stringify(states) + wfGeneric.join(','); buildDyn(); drawCards();
 
   return {
     kind: 'floor', layers: true, n, scene, camera, controls, vis, badgesChange: false,
@@ -133,7 +149,7 @@ export function buildFloorLayers(n) {
       if (rotate && hover == null && cardHover == null && !K.rig.turn) K.rig.tUntil += dt * speed;
       this.badgesChange = K.cam(dt, t);
       if (t - last > 0.35) {
-        last = t; states = detectStates(); const s = JSON.stringify(states);
+        last = t; states = detectStates(); const s = JSON.stringify(states) + wfGeneric.join(',');
         if (s !== sig) { sig = s; buildDyn(); }
         drawCards();
       }
@@ -142,6 +158,7 @@ export function buildFloorLayers(n) {
       S.animatePulse(t);
     },
     dispose() {
+      S.release(); scene.userData.unregisterTheme?.();
       removeEventListener('city-rotation', onRotation); controls.dispose(); for (const f of flows) f.cancel(); for (const p of pulses) S.cancelPulse(p);
       scene.traverse((o) => { o.geometry?.dispose(); if (o.material) [].concat(o.material).forEach((m) => m.dispose()); });
     },

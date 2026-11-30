@@ -30,6 +30,7 @@ import { setSleep, recompute as recomputeSleep, sleepState, releaseSleep, change
 import { mobileDone, setNotifications, notificationState, changeNotifications, show, withSound } from './server/notifications.js';
 import { calibrate, setUsage, setSaving, savingState } from './server/usage.js';
 import { usageBreakdown } from './server/usage-sessions.js';
+import { floorRuns, allRuns, closeRun, runTimeline, historyRuns, runDetail, setWorkflowRuns } from './server/workflow-runs.js'; // Workflow tool runs on floors (journal.jsonl in ~/.claude/projects)
 import { brainData, setBrain } from './server/brain-activity.js'; // agent activity in the brain and orphaned notes (Brain)
 import { proposeFloor } from './server/router.js';
 import { setEscalation, escalationState, changeEscalation, sendTest as sendEscalationTest } from './server/escalation.js'; // phone push for long waiting (2026-11-28)
@@ -141,7 +142,8 @@ setAgents({ questionChronicler: addQuestion, dispatcher: { verify: (u) => verify
 { const B = loadSetting(WORLD_JSON).brain; setBrain({ data: DATA, emit, root: B ? path.resolve(String(B.path).replace(/^~(?=\/|$)/, os.homedir())).normalize('NFC') : null, privateFolders: B?.private, omitOrphaned: B?.omitOrphaned }); } // activity record from the PostToolUse hook (agents.js)
 setEscalation({ data: DATA, waiting: pendingConversations, calendar: async (a, b) => { const f = path.join(ROOT, 'server', 'calendar.js'); return fs.existsSync(f) ? (await import(pathToFileURL(f).href)).eventsIcloud(a, b) : { events: [] }; }, /* optional: calendar.js belongs to the Home module */ push: (p) => MOD.modules.mobile?.sendPush?.(p) ?? { sent: 0, failed: 0 }, baseUrl: () => MOD.modules.mobile?.mobileBase?.() || '' }); // phone push after a long wait (escalation.js, data/escalation.json)
 setScribe({ data: DATA }); // Scribe after a turn: state and unresolved cards data/scribe.json, log data/scribe.jsonl
-setChronicler({ data: DATA, emit, sendMessage, stop, findFloor }); // nightly Chronicler 23:30 (on by default), questions data/chronicler-questions.json
+setChronicler({ data: DATA, emit, sendMessage, stop, findFloor });
+setWorkflowRuns({ data: DATA, emit, floors: () => [...allFloor(), findFloor('brain')].filter(Boolean) }); // Workflow runs: card and figures on the floor (workflow-runs.js), poll 4 s // nightly Chronicler 23:30 (on by default), questions data/chronicler-questions.json
 MOD.set({ data: DATA, emit, sendMessage, stop, push: MOD.modules.mobile?.sendPush }); // schedulers of enabled modules (Home: sorting, house, library, playground, task office; Mail: belt and overview), not in --selftest
 setPushBan(() => loadSetting(WORLD_JSON).guards.bannedPush); // Control center commit/push: never to hosts from world.json `guards.bannedPush`
 setFiles(() => { // allowed file preview roots: `files.roots` in world.json, otherwise the Brain, every building root and the app folder
@@ -350,6 +352,11 @@ const handler = async (req, res) => { // also for the mobile gateway (gateway.js
     }
     // phase 3: conversations with agents
     if (route === '/api/state') return json(res, 200, { conversations: allSummaries(), limits: LIMITS });
+    if (route === '/api/workflows/history') { try { return json(res, 200, { runs: historyRuns() }); } catch (e) { return json(res, 500, { error: e.message }); } } // Workflow history in the Workroom (30 days)
+    if (route === '/api/workflows/run') { try { return json(res, 200, runDetail(q('id'))); } catch (e) { return json(res, e.code || 500, { error: e.message }); } }
+    if (route === '/api/workflows/timeline') { try { return json(res, 200, runTimeline(q('id'))); } catch (e) { return json(res, e.code || 500, { error: e.message }); } } // replay of a run (?wfReplay in the app)
+    if (route === '/api/workflows') return json(res, 200, { runs: q('floor') ? floorRuns(q('floor')) : allRuns() }); // Workflow runs (workflow-runs.js)
+    if (post && route === '/api/workflows/close') { try { return json(res, 200, closeRun(await body(req))); } catch (e) { return json(res, e.code || 500, { error: e.message }); } }
     if (route === '/api/conversations') {
       const d = await floorConversations(q('floor'));
       return d ? json(res, 200, d) : json(res, 404, { error: t('server.http.unknownFloor') });

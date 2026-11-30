@@ -18,5 +18,5 @@ export const TOOLS = [
 ];
 export function calendarIcon() { // like Apple Calendar: a red strip with the day of the week and a big day number
   const d = simTime(), day = T('app.icons.daysShort').split(',')[d.getDay()];
-  return `<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="#fff"/><text x="12" y="7" text-anchor="middle" font-family="Inter, sans-serif" font-size="5.6" font-weight="700" fill="#E2483D">${day}</text><text x="12" y="20" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="400" fill="#1d1d1f">${d.getDate()}</text></svg>`;
+  return `<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="#fff"/><text x="12" y="7" text-anchor="middle" font-family="Figtree, Inter, sans-serif" font-size="5.6" font-weight="700" fill="#E2483D">${day}</text><text x="12" y="20" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="400" fill="#1d1d1f">${d.getDate()}</text></svg>`;
 }

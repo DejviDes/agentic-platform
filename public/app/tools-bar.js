@@ -28,7 +28,7 @@ const iconHtml = (ico, title) => (ico ? (ico.k === 'calendar' ? calendarIcon() :
 // menu row: colored icon (id nst-<key>, lighting up applies to it), name and state; lightUp() changes only the state text
 function tile(id, title, status, ico) {
   const st = statusText(status);
-  return `<div class="nstR ${STATUS_TEXT[status] ? 'muted' : ''}"><span class="nst ${ico?.whole ? 'whole' : ''} ${ico ? '' : 'badge'}" id="nst-${esc(id)}" style="background:${ico ? ico.bg : '#6f6d66'}">${iconHtml(ico, title)}</span><span class="nN">${esc(title)}</span><span class="nS" data-zak="${esc(st)}">${esc(st)}</span></div>`;
+  return `<div class="nstR ${STATUS_TEXT[status] ? 'muted' : ''}"><span class="nst ${ico?.whole ? 'whole' : ''} ${ico ? '' : 'badge'}" id="nst-${esc(id)}" style="background:${ico ? ico.bg : '#6f6f6f'}">${iconHtml(ico, title)}</span><span class="nN">${esc(title)}</span><span class="nS" data-zak="${esc(st)}">${esc(st)}</span></div>`;
 }
 function tileGroups(g) {
   const S = GROUPS[g.sk], st = statusText(g.status);

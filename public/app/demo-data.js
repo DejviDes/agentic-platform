@@ -119,7 +119,7 @@ export const WORDS = renameKeys({
   Blog: ['blog', 'článok'], 'Cvičenie': ['cvič', 'tréning'], 'Recepty': ['recept', 'varen'], 'Riadiaca centrála': ['mesto agentov', 'appk', 'centrál', 'city'], Portfólio: ['portfól'],
   'Second Brain': ['brain', 'brief', 'inbox', 'trieden', 'denník'],
 }, EN ? EN_WORDS : null);
-export const BRAIN_GROUPS = [['Štúdium', '#4f7cff', 347], ['Projekty', '#14a3b8', 137], ['Archív', '#b9b6ac', 63], ['Osobné', '#ff8fc8', 44], ['Zdroje', '#35c58a', 21], ['Inbox', '#8a8880', 20]].map(([n, c, k]) => [N(n), c, k]);
+export const BRAIN_GROUPS = [['Štúdium', '#4f7cff', 347], ['Projekty', '#14a3b8', 137], ['Archív', '#b9b6ac', 63], ['Osobné', '#ff8fc8', 44], ['Zdroje', '#35c58a', 21], ['Inbox', '#8a8a8a', 20]].map(([n, c, k]) => [N(n), c, k]);
 export let BRAIN_COUNT = 657; // demo; in real mode the number of .md in the brain from the server (/api/world brain.pocet, source.js)
 // groups from GET /api/brain (`groups`: number of .md per brain folder); changes the field in place, the scene reads it when building
 // real mode: the largest top-level folders of the brain (up to 6, files in the root left out), colors stay in order

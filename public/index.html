@@ -7,7 +7,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="app/style.css">
 <script>
 // ⚑ To the control center: latest errors from the console (circular buffer of 12, the text is assembled only on sending, a repeat = counter)
@@ -16,6 +16,7 @@
   addEventListener('error', (e) => give('error', [e.error || `${e.message} (${e.filename}:${e.lineno})`]));
   addEventListener('unhandledrejection', (e) => give('promise', [e.reason])); })();
 </script>
+<script>try { const v = localStorage.getItem("city-theme"); if (v === "dark" || v === "light") document.documentElement.dataset.theme = v; } catch {} /* theme before the first paint (theme.js) */</script>
 <script src="app/storage-migrate.js"></script>
 <script type="importmap">
 { "imports": {

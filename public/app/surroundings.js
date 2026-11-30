@@ -69,11 +69,11 @@ export function buildSurroundings(scene, controlCenter = null) {
   const palette = ['#e6cba9', '#d8a68b', '#c6d7bc', '#b5c9df', '#ecdcb0', '#d9bcc1', '#d6d0c4'] /* v13e: muted house colors instead of white-gray ones */;
   const asphaltDay = new THREE.Color(skin.path), asphaltNight = new THREE.Color(0x3a3f4f);
   const asphalt = mat(skin.path, { roughness: 0.95 });
-  const sidewalk = mat(0xf2eee5, { roughness: 1 }), curb = mat(0xdedcd4);
+  const sidewalk = mat(0xf0f0f0, { roughness: 1 }), curb = mat(0xdcdcdc);
   const white = new THREE.MeshBasicMaterial({ color: skin.lines });
   const grass = mat(0xb3cd92, { roughness: 1 });
-  const paving = mat(0xe8e0d0, { roughness: 1 });
-  const stoneM = mat(0xcdc4b4, { roughness: 0.9 });
+  const paving = mat(0xe4e4e4, { roughness: 1 });
+  const stoneM = mat(0xc8c8c8, { roughness: 0.9 });
   const root = new THREE.Group(); scene.add(root); const live = new Set();
   const add = (o) => { root.add(o); return o; };
   const surface = (x0, x1, z0, z1, m, y = 0.015) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), m); p.rotation.x = -Math.PI / 2; p.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); p.receiveShadow = true; return add(p); };
@@ -95,7 +95,7 @@ export function buildSurroundings(scene, controlCenter = null) {
   for (const [z0, z1] of [[R1, M.Zp], [M.Zz, R0]]) board(-SX, SX, z0, z1, 7, 0, 0.6, groundM);
   board(-SX - MARGIN, SX + MARGIN, M.Zz - MARGIN, M.Zp + MARGIN, 12, -0.62, 2.2, mat(0xffffff, { roughness: 0.85 }));
   const E = { x0: -SX - MARGIN, x1: SX + MARGIN, z0: M.Zz - MARGIN, z1: M.Zp + MARGIN };
-  const layers = [0xdedcd4, 0xd0cec5, 0xc2c0b7, 0xb4b2a9];
+  const layers = [0xdcdcdc, 0xcfcfcf, 0xc2c2c2, 0xb4b4b4];
   // v12b: the underside of the island is a single rock mass instead of steps. The outline rings (rounded rectangle) taper
   // downward to a point, the edges are broken up by noise and the rock layers are in the colors of the vertices. One static mesh of about 3,000 triangles
   // without shadows, so performance practically does not change.

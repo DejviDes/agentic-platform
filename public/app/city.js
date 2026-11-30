@@ -2,7 +2,7 @@
 // Created by splitting the prototype public/dizajn-v12d.html (phase 1). Module map: brain Projekty/mesto-agentov/technika.md.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { hover, DISTRICT } from './state.js';
+import { hover, DISTRICT, dark } from './state.js';
 import { esc, rnd, pick } from './utils.js';
 import { BUILDINGS, BRAIN_COUNT, BRAIN_GROUPS, BRAIN_STUDY, BRAIN_PROJECTS } from './demo-data.js';
 import { skyColors, smooth, RAD, dayState } from './daylight.js';
@@ -22,7 +22,7 @@ export function buildCity() {
   const bgC = document.createElement('canvas'); bgC.width = 2; bgC.height = 256;
   const bgT = new THREE.CanvasTexture(bgC); bgT.colorSpace = THREE.SRGBColorSpace; scene.background = bgT;
   scene.fog = new THREE.Fog(0xffffff, 210, 520);
-  const hemi = new THREE.HemisphereLight(0xffffff, 0xe6e4dc, 1.5); scene.add(hemi);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xe4e4e4, 1.5); scene.add(hemi);
   const sunL = new THREE.DirectionalLight(0xffffff, 2.3); sunL.castShadow = true; sunL.shadow.mapSize.set(2048, 2048); sunL.shadow.radius = 7; sunL.shadow.bias = -0.0004;
   Object.assign(sunL.shadow.camera, { left: -66, right: 66, top: 66, bottom: -66, near: 1, far: 240 }); scene.add(sunL); scene.add(sunL.target);
   const monthL = new THREE.DirectionalLight(0xc4d0ff, 0); monthL.position.set(-22, 40, 18); scene.add(monthL);
@@ -38,14 +38,14 @@ export function buildCity() {
   const MM = {
     desk: mat(skin.desk), mon: mat(skin.monitor), chair: mat(skin.chair), glass: new THREE.MeshStandardMaterial({ color: 0xe8f0f5, transparent: true, opacity: 0.3, depthWrite: false }),
     carpet: mat(0xe9e6dd, { roughness: 1 }), kitchen: mat(skin.kitchen), white: mat(0xffffff), seat: mat(skin.seat), plant: mat(skin.plant, { flatShading: true }), flowerPot: mat(skin.flowerPot),
-    bub: texture('!', { bg: '#e2483d', fg: '#fff', font: '700 70px Inter', w: 96, h: 96, r: 48 }),
+    bub: texture('!', { bg: '#e2483d', fg: '#fff', font: '700 70px Figtree', w: 96, h: 96, r: 48 }),
   };
   // v12: at night the offices in the towers are lit. Furniture and floor get warm light from inside,
   // there are light strips under the ceiling of each floor. Floors where nothing is being worked on glow dimmer.
   const interiorTower = [], ramDay = new THREE.Color(0x5a626e) /* v13e: dark tower frames */, ramNight = new THREE.Color(0x3a3f4a);
   const ramTowerM = mat(ramDay.clone(), { roughness: 0.45, metalness: 0.25 });
   for (const k of ['desk', 'carpet', 'kitchen', 'white', 'seat', 'chair']) { MM[k].emissive = new THREE.Color(0xffc98a); MM[k].emissiveIntensity = 0; interiorTower.push([MM[k], 0.45]); }
-  const passM = new THREE.MeshBasicMaterial({ color: 0xe9e6df }), passDay = new THREE.Color(0xe9e6df), passNight = new THREE.Color(0xfff0c8);
+  const passM = new THREE.MeshBasicMaterial({ color: 0xe7e7e7 }), passDay = new THREE.Color(0xe7e7e7), passNight = new THREE.Color(0xfff0c8);
   const mbox = (gg, w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); gg.add(o); return o; };
   function miniDesk(gg, x, z, big, retracted) {
     const sir = big ? 2.3 : 1.7;
@@ -342,7 +342,7 @@ export function buildCity() {
   function applyTime() {
     const s = dayState();
     // sky and fog
-    const [up, horizon] = skyColors('a', s.e), key = up.getHexString() + horizon.getHexString();
+    const [up, horizon] = dark ? [new THREE.Color('#151515'), new THREE.Color('#1d1d1d')] : skyColors('a', s.e), /* dark theme (theme.js): flat dark gradient instead of the sky; the Original city is not recolored (TODO) */ key = up.getHexString() + horizon.getHexString();
     if (key !== lastColors) { lastColors = key; const g = bgC.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#' + up.getHexString()); gr.addColorStop(1, '#' + horizon.getHexString()); g.fillStyle = gr; g.fillRect(0, 0, 2, 256); bgT.needsUpdate = true; scene.fog.color.copy(horizon); }
     // lights: sky, sun (direction follows the course of the day, shadows move), moon
     hemi.color.copy(hemiNightSky).lerp(hemiDaySky, s.day); hemi.groundColor.copy(hemiNightGround).lerp(hemiDayGround, s.day); hemi.intensity = 0.85 + ((1.05) - 0.85) * s.day;

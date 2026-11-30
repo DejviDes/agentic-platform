@@ -18,6 +18,7 @@ import { ico, agentIcon } from './icons.js';
 import { M } from './modules.js';
 import { initBrain, brainRow } from './brain.js';
 import { t as tt, tn as tnn, locale } from './i18n.js';
+import { workflowCardsHtml, workflowAgents, attachWorkflowCards, onWorkflows, runningRuns } from './workflows.js';
 
 export function selectHouseAgent(i) {
   if (HOME_TEAM[homeModule]?.[i]?.chat && hasHomeChat(homeModule)) return void M.home?.openHomeChat(homeModule, { lastSeen: true }); // conversational agent (Trainer, Gardener…): a click in the team or in 3D opens its chat
@@ -326,11 +327,12 @@ export function refreshTeam() {
     return;
   }
   if (active?.kind !== 'floor') return;
-  const P = WORLD.floors.get(active.n);
-  $('team').innerHTML = headSections('team', tt('app.panel.team'), P.agents.length) + (PACK.team ? '' : P.agents.map((a) => `
+  const P = WORLD.floors.get(active.n), pid = isReal() ? floorId(active.n) : null, wf = pid ? workflowAgents(P, pid).byAgent : new Map();
+  $('team').innerHTML = (pid ? workflowCardsHtml(pid) : '') + headSections('team', tt('app.panel.team'), P.agents.length) + (PACK.team ? '' : P.agents.map((a) => `
     <div class="member ${a.i === selectedAgent ? 'on' : ''}" data-i="${a.i}" title="${esc(a.role || '')}"><div class="av">${agentIcon(a)}</div>
-      <div class="m">${esc(a.name)}${ACTIVE_STATUS.has(a.status) ? `<span class="point ${a.status}"></span>` : ''}</div>${ACTIVE_STATUS.has(a.status) ? `<div class="u">${statusTxt(a.status)}</div>` : ''}</div>`).join('')) + lastHtml();
+      <div class="m">${esc(a.name)}${ACTIVE_STATUS.has(a.status) || wf.has(a.i) ? `<span class="point ${ACTIVE_STATUS.has(a.status) ? a.status : 'work'}"></span>` : ''}</div>${ACTIVE_STATUS.has(a.status) ? `<div class="u">${statusTxt(a.status)}</div>` : wf.has(a.i) ? `<div class="u" title="${esc(wf.get(a.i).map((w) => w.label).join(', '))}">${tt('app.wf.inWorkflow', { n: wf.get(a.i).length })}</div>` : ''}</div>`).join('')) + lastHtml();
   $('team').querySelectorAll('.member[data-i]').forEach((el) => (el.onclick = () => selectAgent(+el.dataset.i)));
+  attachWorkflowCards($('team'), refreshTeam);
   attachTeamHeads();
   // labels above agents are DOM that is redrawn often: it is touched only when the content changed
   for (const v of active.vis) {
@@ -377,6 +379,10 @@ function openLast(id) {
 }
 // conversations change constantly (messages, state): the list is redrawn at most once per 1.5 s and only when the Team panel is visible
 let lastT = null;
+function watchWorkflows() { // Workflow runs (workflows.js): redraw the card on change and every 20 s while a run is running on this floor (time since start)
+  onWorkflows((pid) => { if (active?.kind === 'floor' && (!pid || pid === floorId(active.n))) refreshTeam(); });
+  setInterval(() => { if (active?.kind === 'floor' && isReal() && runningRuns(floorId(active.n)).length && !document.hidden) refreshTeam(); }, 20e3);
+}
 function watchLast() {
   CONV_STORE.listen.add((type) => { if (type !== 'change' || lastT || !active || active === city || PACK.last) return; lastT = setTimeout(() => { lastT = null; if (active && active !== city) refreshTeam(); }, 1500); });
 }
@@ -444,6 +450,7 @@ export function initPanel() {
   $('content').addEventListener('keydown', (e) => { const r = (e.key === 'Enter' || e.key === ' ') && e.target.closest?.('.prR[role="button"]'); if (r && r === e.target) { e.preventDefault(); r.click(); } }); // Overview by keyboard: Tab + Enter (UX audit wave 1)
   addEventListener('city-unlocked', () => { if (TODAY.when) refreshToday(); }); // during the lock /api/today returned 401 or the data went stale
   watchLast(); // Recent conversations in the Team panel
+  watchWorkflows(); // Workflow runs: card above the team
   initTools(); // tool bar (tools-bar.js): demo all icons, real mode according to /api/tools
   initRouter(toast); // router in the City overview (router.js)
   WORLD.listen.add((type, d) => {

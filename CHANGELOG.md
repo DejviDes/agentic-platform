@@ -2,6 +2,13 @@
 
 Every release has its own version (a `vX.Y.Z` tag in the repository). Update with `npm run update`, which downloads only the changes and shows you what is new. Y goes up with new features, Z with fixes.
 
+## 0.3.0 (2026-11-30)
+
+- **Dark mode:** choose System, Light or Dark in Settings › Appearance. The panels and the 3D city switch together.
+- **Workflow runs on the floor:** when an agent runs a multi-agent workflow, the team panel shows a card with phases, progress, time and summary, and the workflow agents appear next to the team.
+- **Workflows in the Workroom:** running workflows have their own row with a detail view (phases, agents, how much of the 5-hour usage window the run used and an estimate of the rest), plus a 30-day history you can replay at 1×, 2×, 5× or 10×. A stopped run is marked as stalled after 10 minutes without progress.
+- **Calmer look:** neutral grey instead of warm tones, the Figtree font, slightly larger text and a roomier chat. Status is shown by a small dot (orange = running, green = fine) instead of coloured text.
+
 ## 0.2.6 (2026-11-28)
 
 - Windows: the agent guards also recognize Windows paths in terminal commands, so agents cannot write into the app data, start or stop the server, or read City secrets there either.

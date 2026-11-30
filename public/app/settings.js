@@ -17,6 +17,7 @@ import { setState } from './state.js';
 import { refreshPanel, toast } from './panel.js';
 import { SOURCE } from './source.js';
 import { M } from './modules.js';
+import { themePref, chooseTheme } from './theme.js';
 
 const CATEGORY_NAMES = ['appearance', 'city', 'chat', 'alerts', 'mac', 'usage', 'floors', 'scheduled', 'devices']; // category name: key app.nastavenia.kat.<k>
 const ALL_CATEGORIES = CATEGORY_NAMES.map((k) => [k, k]);
@@ -82,6 +83,7 @@ async function sendEscalation(o, path = '') {
 }
 const SETTINGS = [
   { category: 'appearance', nm: 'language', pick: { options: ['en', 'sk'], read: () => language(), write: changeLanguage } },
+  { category: 'appearance', nm: 'theme', pick: { options: ['system', 'light', 'dark'], read: () => themePref(), write: chooseTheme } },
   { category: 'appearance', nm: 'font',  element: 'fontBtn', prep: true },
   { category: 'appearance', nm: 'original',  element: 'originalBtn', prep: true },
   { category: 'appearance', nm: 'day',  element: 'dayBtn' },

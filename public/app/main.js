@@ -24,9 +24,11 @@ import { openDispatchChat } from './dispatch.js';
 import { initWorkroom, openWorkroom, workroomSaved } from './workroom.js';
 import { agentIcon } from './icons.js';
 import { initLanguage, t as tr, tn as trn } from './i18n.js';
+import { initTheme } from './theme.js';
 
 
 await waitForUnlock(); // city lock: a new card waits for Touch ID (lock.js)
+initTheme(); // theme before the first scene is built
 await loadWorld(); await initLanguage(SOURCE.language); document.title = tr('app.index.title'); // phase 2: BUILDINGS from the server (real folders), sample ones on failure or in demo mode
 await loadModules(); // optional modules (Home, Mail) via dynamic import, only the enabled ones (modules.js)
 const homeLoaded = SOURCE.mode === 'isReal' ? M.home?.loadHome(2000) : null; // phase 4A: Home from the server (runs in parallel, awaited before building the city), a sample on error
@@ -73,7 +75,7 @@ initPalette(); // ⌘K: quick search and jumps
 initTopbar(); // v19 bar: "Search ⌘K" and "waiting for you N"
 initWorkroom(); // Workroom (UX audit wave 3): button, W key, list and mini status
 initControlCenter(); // Control Center: git status for the bar and the building label
-await Promise.all(['400 26px "Instrument Serif"', '500 44px "JetBrains Mono"', '600 34px Inter'].map((f) => document.fonts.load(f).catch(() => {})));
+await Promise.all(['500 44px "JetBrains Mono"', '600 34px Figtree'].map((f) => document.fonts.load(f).catch(() => {})));
 await Promise.all([homeLoaded, taskOfficeLoaded]); // HOME must be filled before buildHome (boards and labels in 3D)
 setSkin();
 const hash = decodeURIComponent(location.hash.slice(1));

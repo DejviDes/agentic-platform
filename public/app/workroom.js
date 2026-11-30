@@ -22,6 +22,7 @@ import { ico } from './icons.js';
 import { M } from './modules.js';
 import { locale, t as tr, tn } from './i18n.js';
 import { floorLabel } from './control-center.js';
+import { everyRun, floorRuns, onWorkflows, workflowRowHtml, workflowDetailHtml, attachWorkflowCards, REPLAY, HISTORY, loadHistory, loadRunDetail, startReplay, historyRowHtml } from './workflows.js';
 
 const KEY = { mode: 'city-workroom', pack: 'city-workroom-pack', status: 'city-workroom-status19', conv: 'city-workroom-conv', map: 'city-workroom-without-map', today: 'city-workroom-without-today' };
 const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -115,7 +116,7 @@ function row(k, D) {
   const ag = agentName(k, I), lead = k.agent === 'lead', where = short(floorLabel(I.n)) + (lead ? '' : ` · ${ag}`);
   const path = `${floorLabel(I.building)} › ${floorLabel(I.n)} · ${ag}${k.parent ? ' · ' + tr('app.workroom.task') : ''}${running && k.start ? ' · ' + tr('app.workroom.running_od', { time: duration(k.start) }) : k.changed ? ` · ${when(k.changed)}` : ''}`;
   // dot only while running, waiting and on error, otherwise no space is reserved for it (v19)
-  let h = `<div class="pr-r ${point ? 'sb' : ''} ${isPending(k) ? 'pending' : ''} ${update ? 'update' : ''}" tabindex="0" role="button" data-pa="open" data-id="${esc(k.id)}" title="${esc(`${k.title || tr('app.workroom.without_title')}\n${path}`)}">${point ? `<span class="point ${point}"></span>` : ''}<div style="min-width:0"><div class="t">${k.pinned ? `<span class="pinZ">${ico('pin')}</span>` : ''}${esc(k.title || tr('app.workroom.without_title'))}</div>`;
+  let h = `<div class="pr-r ${point ? 'sb' : ''} ${isPending(k) ? 'pending' : ''} ${update ? 'update' : ''}" tabindex="0" role="button" data-pa="open" data-id="${esc(k.id)}" title="${esc(`${k.title || tr('app.workroom.without_title')}\n${path}`)}">${point ? `<span class="point ${point}"></span>` : ''}<div style="min-width:0"><div class="t">${k.pinned ? `<span class="pinZ">${ico('pin')}</span>` : ''}${esc(k.title || tr('app.workroom.without_title'))}</div><div class="m"><span class="fd" style="--fb:${I.color}"></span>${esc(where)}</div>`; // variant A (2026-11-28): floor under the title, full width for the title
   if (k.status === 'pending') {
     const z = k.demo ? demoRequest(k) : pendingRequest(k); // a simple request can be handled in the row, a plan and delegation only in the thread (like the Overview, wave 2)
     h += z ? `<div class="ziad" title="${esc(`${z.what || ''} · ${z.where || ''}`)}">${ico('pending')} ${esc(String(z.what || tr('app.workroom.approve')).slice(0, 40))}</div><div class="actions"><button class="pr-b ok small" data-pa="allow" data-z="${esc(z.id)}">${tr('app.workroom.allow')}</button><button class="pr-b no small" data-pa="reject" data-z="${esc(z.id)}">${tr('app.workroom.reject')}</button></div>`
@@ -124,7 +125,7 @@ function row(k, D) {
   else if (running) h += `<div class="doing">${k.plan?.n && k.plan.step ? `◐ ${k.plan.h + 1}/${k.plan.n} · ${esc(k.plan.step)}` : D.children.get(k.id) ? `${ico('people')} ${tn('app.workroom.tasks_running', D.children.get(k.id))}` : tr('app.workroom.working')}</div>`;
   h += '</div><div class="pr-rc">';
   // project label in the building's color (as in Layers); ■ stop while running and ✓ handled for "your reply" (like the Overview in the city) show on hover
-  const st = `<div class="c tag ${k.status === 'running' || k.status === 'reply' ? 'hasSt' : ''}" style="--fb:${I.color}">${esc(where)}</div>`;
+  const st = !running && k.changed ? `<div class="tm">${esc(when(k.changed))}</div>` : ''; // time of the last change instead of the floor label (the floor is under the title)
   if (!k.demo) { // demo mode: no pin or stop (they talk to the server)
   h += `<div class="hov"><button class="stop pin ${k.pinned ? 'on' : ''}" data-pa="pin" data-id="${esc(k.id)}" title="${k.pinned ? tr('app.workroom.unpin') : tr('app.workroom.pin')}">${ico('pin')}</button>`;
   if (k.status === 'running') h += `<button class="stop" data-pa="stop" data-id="${esc(k.id)}" title="${tr('app.workroom.stop')}">${ico('stop')}</button>`;
@@ -138,7 +139,11 @@ function drawList(D) {
   let h = '';
   if (D.pin.length) h += `<div class="pr-sec pin">${ico('pin')} ${tr('app.workroom.sec_pinned')}</div>` + D.pin.map((k) => row(k, D)).join('');
   if (D.pending.length) h += `<div class="pr-sec pending">${ico('pending')} ${tr('app.workroom.sec_pending')}</div>` + D.pending.map((k) => row(k, D)).join('');
-  if (D.running.length) h += `<div class="pr-sec work"><span class="point work"></span> ${tr('app.workroom.sec_running')}</div>` + D.running.map((k) => row(k, D)).join('');
+  // Workflow runs (workflows.js, 2026-11-29): running ones in Running, finished ones (until closed) in their own section below
+  const wfs = isReal() ? everyRun().filter((r) => D.M.get(r.floor) && (!P.po || r.floor === P.po)) : [], wfLive = wfs.filter((r) => r.status === 'running'), wfOver = wfs.filter((r) => r.status !== 'running');
+  const wfRow = (r) => { const I = D.M.get(r.floor); return workflowRowHtml(r, short(floorLabel(I.n)), I.color, P.wf === r.id); };
+  if (D.running.length || wfLive.length) h += `<div class="pr-sec work"><span class="point work"></span> ${tr('app.workroom.sec_running')}</div>` + wfLive.map(wfRow).join('') + D.running.map((k) => row(k, D)).join('');
+  if (wfOver.length) h += `<div class="pr-sec under">${tr('app.wf.secWorkflow')}</div>` + wfOver.map(wfRow).join('');
   const midnight = new Date().setHours(0, 0, 0, 0);
   const grp = [[tr('app.workroom.today'), midnight], [tr('app.workroom.yesterday_v'), midnight - DAY], [tr('app.workroom.tyzden'), midnight - 6 * DAY]].concat(D.searches || P.po || P.building !== 'all' ? [[tr('app.workroom.older'), -Infinity]] : []); // 2026-11-18: with a floor or building filter also those older than a week, otherwise a quiet office looks empty
   const ost = D.ost.filter((k) => (k.changed || 0) >= grp[grp.length - 1][1]);
@@ -152,6 +157,12 @@ function drawList(D) {
     }
     if (more) h += `<button class="pr-b pr-more" data-pa="more">${tr('app.workroom.more', { n: more })}</button>`;
     else if (P.more && !D.searches && ost.length > MAX_RECENT) h += `<button class="pr-b pr-more" data-pa="less">${tr('app.workroom.less')}</button>`;
+  }
+  // Workflow history (2026-11-29): finished runs of 30 days, closed ones too; collapsed by default, loaded on opening
+  if (isReal()) {
+    const hist = (HISTORY.runs || []).filter((r) => D.M.get(r.floor) && (!P.po || r.floor === P.po));
+    h += `<button class="pr-sec under wfHistBtn" data-pa="wfHist">${ico('layers')} ${tr('app.wf.history')}${HISTORY.runs ? ` <span class="mono">${hist.length}</span>` : ''} <i>${P.wfHist ? '▾' : '▸'}</i></button>`;
+    if (P.wfHist) h += !HISTORY.runs ? `<div class="pr-none">${tr('app.wf.loading')}</div>` : !hist.length ? `<div class="pr-none">${tr('app.wf.historyNone')}</div>` : hist.map((r) => { const I = D.M.get(r.floor); return historyRowHtml(r, short(floorLabel(I.n)), I.color, P.wf === r.id); }).join('');
   }
   if (!h) h = `<div class="pr-none">${P.q ? tr('app.workroom.none_pre', { q: esc(P.q) }) : P.po || P.building !== 'all' ? tr('app.workroom.none_here') : isReal() ? tr('app.workroom.none') : tr('app.workroom.demo')}</div>`;
   write($('prScroll'), h);
@@ -216,8 +227,19 @@ function drawStatus(D) {
 function draw() {
   if (!workroom) return;
   const D = build();
-  drawList(D); if (P.status) drawStatus(D); drawPath(D);
+  drawList(D); if (P.status) drawStatus(D); drawPath(D); drawWf(D);
   if (chatP() && convState.open && convState.open !== P.lastConv) { P.lastConv = convState.open; save(KEY.conv, convState.open); }
+}
+// Workflow run detail in the middle column (over the chat panel) while P.wf is set; closes with ×, Esc or opening a conversation
+function drawWf(D) {
+  let el = $('prWf'); if (!el) { el = document.createElement('div'); el.id = 'prWf'; document.body.appendChild(el); el.addEventListener('click', (e) => { if (e.target.closest('[data-wf-detail-close]')) { P.wf = null; draw(); } }); }
+  if (!P.wf && REPLAY.id && !P.wfReplaySeen && floorRuns(REPLAY.floor).some((r) => r.id === REPLAY.id)) { P.wfReplaySeen = true; P.wf = REPLAY.id; } // ?wfReplay: open the replayed run
+  let r = P.wf && everyRun().find((x) => x.id === P.wf);
+  if (P.wf && !r) { const f = HISTORY.full.get(P.wf), inHist = HISTORY.runs?.some((x) => x.id === P.wf); if (f) r = f; else if (inHist) { loadRunDetail(P.wf); } else P.wf = null; } // a run from the history: full detail from the server
+  const I = r && D.M.get(r.floor);
+  el.classList.toggle('on', !!r);
+  write(el, r ? workflowDetailHtml(r, I ? `${floorLabel(I.building)} › ${floorLabel(I.n)}` : r.floor) : '');
+  if (r) attachWorkflowCards(el, () => { P.wf = null; HISTORY.runs = null; if (P.wfHist) loadHistory(); draw(); }, (id) => startReplay(id).then((rid) => { if (rid) { P.wf = rid; draw(); } }));
 }
 // path in the top bar (2026-11-19: "I can't see where I am"): building dot, building › floor; click = the floor's conversation list
 function drawPath(D) {
@@ -327,7 +349,9 @@ function click(e) {
   if (t.tagName === 'A' || e.target.closest('a')) return;
   const a = t.dataset.pa, id = t.dataset.id;
   switch (a) {
-    case 'open': openConvPr(id); break;
+    case 'open': P.wf = null; openConvPr(id); break;
+    case 'wf': P.wf = P.wf === id ? null : id; draw(); break;
+    case 'wfHist': P.wfHist = !P.wfHist; if (P.wfHist && !HISTORY.runs) loadHistory(); draw(); break; // Workflow history section // Workflow run: detail in the middle column
     case 'usage': openUsage(id); break; // Limit usage window (usage-window.js)
     case 'allow': case 'reject': { // Allow / Deny directly in the row (same as the Overview, wave 2)
       e.stopPropagation(); t.parentElement.querySelectorAll('button').forEach((x) => (x.disabled = true));
@@ -411,5 +435,7 @@ export function initWorkroom() {
   initWidth();
   addEventListener('keydown', keys);
   CONV_STORE.listen.add((type) => { if (type === 'change' || type === 'limits') schedule(); });
+  onWorkflows(() => schedule()); // Workflow runs changed (SSE or replay)
+  setInterval(() => { if (workroom && !document.hidden && everyRun().some((r) => r.status === 'running')) { $('prScroll')._h = ''; schedule(); } }, 20e3); // time since start
   setInterval(() => { if (workroom && !document.hidden) draw(); }, 1000); // times, open conversation, Tower and brief data (written only on change)
 }

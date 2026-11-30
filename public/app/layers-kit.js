@@ -5,11 +5,12 @@
 import * as THREE from 'three';
 import { hover, setState, workroom } from './state.js';
 import { renderer } from './scene-base.js';
+import { lastTheme, registerThemer, tone, SCENE_PALETTE } from './theme.js';
 
 // ---------- colors and helpers ----------
 export const OK = '#1f9d6b', BRAIN_C = '#2bb68a', CONTROL_CENTER_C = '#3a3a3a', HOME_C = '#e0739a';
 export const AGC = ['#3f73e0', '#e0603f', '#8a63d2', '#2a9fb0', '#d4589a', '#d39b22', '#2f9e5a', '#b4532a', '#5b6bd6', '#0f8f8a'];
-export const HOUSE_COLORS = ['#e9e6df', '#e3e0d8', '#eeebe5', '#dedad1'];
+export const HOUSE_COLORS = ['#e8e8e8', '#e2e2e2', '#eeeeee', '#dcdcdc'];
 export const mix = (h, t) => { const n = parseInt(h.slice(1), 16); const f = (v) => Math.round(v + (255 - v) * t); return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((v) => f(v).toString(16).padStart(2, '0')).join(''); };
 export const darken = (h, t) => { const n = parseInt(h.slice(1), 16); const f = (v) => Math.round(v * (1 - t)); return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((v) => f(v).toString(16).padStart(2, '0')).join(''); };
 export const boardHeight = (k) => 0.5 + k * 0.85; // height of the k-th slab
@@ -28,16 +29,18 @@ export const agentState = (s) => (s === 'work' || s === 'delegates' ? 'w' : s ==
 // ---------- materials, geometries and slabs (cache per scene) ----------
 export function pool() {
   const mats = new Map(), geos = new Map(), egeos = new Map(), pending = new Map(), edgeMats = new Map(), pulses = [];
-  const mat = (hex, o = {}) => { const k = hex + JSON.stringify(o); if (!mats.has(k)) mats.set(k, new THREE.MeshLambertMaterial({ color: hex, toneMapped: false, ...o })); return mats.get(k); };
-  const basic = (hex, o = {}) => { const k = 'B' + hex + JSON.stringify(o); if (!mats.has(k)) mats.set(k, new THREE.MeshBasicMaterial({ color: hex, toneMapped: false, ...o })); return mats.get(k); };
+  // dark theme (theme.js): the source color stays in userData.src, retint() repaints the cached materials when the theme changes; white basic = blinking band (stays white)
+  const themed = (m, src, keep = false) => { m.userData.src = src; m.userData.keep = keep; if (lastTheme.dark && !keep) { m.color.copy(tone(src, true)); if (m.emissive && m.emissiveIntensity !== undefined && m.userData.glow) m.emissive.copy(m.color); } return m; };
+  const mat = (hex, o = {}) => { const k = hex + JSON.stringify(o); if (!mats.has(k)) mats.set(k, themed(new THREE.MeshLambertMaterial({ color: hex, toneMapped: false, ...o }), hex)); return mats.get(k); };
+  const basic = (hex, o = {}) => { const k = 'B' + hex + JSON.stringify(o); if (!mats.has(k)) mats.set(k, themed(new THREE.MeshBasicMaterial({ color: hex, toneMapped: false, ...o }), hex, hex === '#ffffff')); return mats.get(k); };
   const boxG = (w, h, d) => { w = +w.toFixed(3); h = +h.toFixed(3); d = +d.toFixed(3); const k = `b${w}|${h}|${d}`; if (!geos.has(k)) geos.set(k, new THREE.BoxGeometry(w, h, d)); return geos.get(k); };
   const cylG = (r, h, seg = 64) => { r = +r.toFixed(3); const k = `c${r}|${h}|${seg}`; if (!geos.has(k)) geos.set(k, new THREE.CylinderGeometry(r, r, h, seg)); return geos.get(k); };
   const edges = (g) => { if (!egeos.has(g)) egeos.set(g, new THREE.EdgesGeometry(g, 30)); return egeos.get(g); };
   const lineMat = (opacity) => new THREE.LineBasicMaterial({ color: 0x151515, transparent: true, opacity: opacity, toneMapped: false });
-  const EDGE = lineMat(0.15), EDGE_G = lineMat(0.1), EDGE_H = lineMat(0.9);
-  const edgeColors = (c) => { if (!edgeMats.has(c)) edgeMats.set(c, new THREE.LineBasicMaterial({ color: darken(c, 0.35), toneMapped: false })); return edgeMats.get(c); };
+  const EDGE = lineMat(0.15), EDGE_G = lineMat(0.1), EDGE_H = lineMat(0.9), EDGE_BASE = [[EDGE, 0.15], [EDGE_G, 0.1], [EDGE_H, 0.9]];
+  const edgeColors = (c) => { if (!edgeMats.has(c)) edgeMats.set(c, themed(new THREE.LineBasicMaterial({ color: darken(c, 0.35), toneMapped: false }), darken(c, 0.35))); return edgeMats.get(c); };
   // waiting for you: full building color that slowly pulses (one material per color, pulse in animatePulse)
-  const matPending = (c) => { if (!pending.has(c)) pending.set(c, new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0, toneMapped: false })); return pending.get(c); };
+  const matPending = (c) => { if (!pending.has(c)) { const m = themed(new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0, toneMapped: false }), c); m.userData.glow = true; if (lastTheme.dark) m.emissive.copy(m.color); pending.set(c, m); } return pending.get(c); };
   const colorStatus = (c, s) => (s === 'w' || s === 'u' ? mat(c) : s === 'c' ? matPending(c) : s === 'd' ? mat(mix(c, 0.42)) : s === 'n' ? mat(mix(c, 0.8), { transparent: true, opacity: 0.32 }) : mat(mix(c, 0.7)));
   const edgeStatus = (s, c) => (s === 'c' ? edgeColors(c) : s === 'n' ? EDGE_G : EDGE);
   function mesh(parent, geo, m, x, y, z, { edge = EDGE, shadow = true, hit = null, hits = null } = {}) {
@@ -105,20 +108,30 @@ export function pool() {
     const pw = mats.get('B#ffffff' + JSON.stringify({ transparent: true })); if (pw) pw.opacity = 0.55 + 0.45 * Math.cos(t * 5); // the white band of working slabs blinks
     for (const m of pulses) { const u = (t * 0.6) % 1; m.scale.setScalar(1 + u * 0.45); m.material.opacity = 1 - u; }
   }
-  return { mat, basic, boxG, cylG, edges, EDGE, EDGE_H, mesh, shape, setStatus, highlight, flow, shiftFlow, pulse, cancelPulse, path, houses, animatePulse };
+  // theme switch: repaint all cached materials and the edge lines (no new geometry)
+  function retint(dark) {
+    for (const m of [...mats.values(), ...pending.values(), ...edgeMats.values()]) { const u = m.userData; if (u.keep || !u.src) continue; m.color.copy(tone(u.src, dark)); if (u.glow) m.emissive.copy(m.color); }
+    const P = SCENE_PALETTE[dark ? 'dark' : 'light']; for (const [m, o] of EDGE_BASE) { m.color.setHex(P.edge); m.opacity = Math.min(1, o * P.edgeK * (dark && o < 0.5 ? 1.2 : 1)); }
+  }
+  const unregister = registerThemer(retint); retint(lastTheme.dark);
+  const release = () => { unregister(); };
+  return { retint, release, mat, basic, boxG, cylG, edges, EDGE, EDGE_H, mesh, shape, setStatus, highlight, flow, shiftFlow, pulse, cancelPulse, path, houses, animatePulse };
 }
 
 // ---------- scene: lights as in the prototype, without day and night colors ----------
 export function sceneLayers(radiusShadow = 26) {
-  const scene = new THREE.Scene(); scene.background = new THREE.Color('#f4f3ee');
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xe8e4da, 2.1));
+  const scene = new THREE.Scene(); scene.background = new THREE.Color('#f4f4f4');
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xe6e6e6, 2.1); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 1.5);
   sun.position.set(-10, 22, 13); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -radiusShadow, right: radiusShadow, top: radiusShadow, bottom: -radiusShadow, near: 1, far: 80 });
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; sun.shadow.radius = 5;
   scene.add(sun);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.ShadowMaterial({ opacity: 0.09 }));
+  const shadowM = new THREE.ShadowMaterial({ opacity: 0.09 }), ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), shadowM);
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  // dark theme (theme.js SCENE_PALETTE): background, ground light, sun and shadow strength
+  const paint = (dark) => { const P = SCENE_PALETTE[dark ? 'dark' : 'light']; scene.background.set(P.background); hemi.groundColor.setHex(P.hemiGround); hemi.intensity = P.hemi; sun.intensity = P.sun; shadowM.opacity = P.shadow; };
+  paint(lastTheme.dark); scene.userData.unregisterTheme = registerThemer(paint);
   return scene;
 }
 

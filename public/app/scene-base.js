@@ -8,10 +8,10 @@ import { dayState } from './daylight.js';
 // SKINS
 // =====================================================================
 export const SKINS = {
-  a: { background: 0xf4f3ee, fog: [0xf4f3ee, 80, 180], ground: 0xe2dac8, path: 0xa4a9b0, // v13e: day colors (2026-11-10), previously ground 0xeeede6, road 0xe0dfd7, edges 0xc9c7bf
-     lines: 0xffffff, buildingShell: 0xffffff, board: 0xfbfaf6, glass: { color: 0xdfe6ea, opacity: 0.2 }, edges: 0x8c949e,
-    cut: 0xd8d6cd, wall: 0xffffff, window: 0xd8e4ec, flooring: 0xfbfaf7, desk: 0xffffff, legs: 0xdcdad2, chair: 0x26272c, monitor: 0x1c1d22, plant: 0x8dbf96, flowerPot: 0xffffff, kitchen: 0xefeee8, seat: 0xe6e4dc, carpet: null,
-    cam: 'perspective', fontBadge: '500 44px "JetBrains Mono"', whiteboard: { bg: '#ffffff', ink: '#151515', muted: '#8a8880', card: '#f4f3ee', font: 'Inter' }, cheeks: false, platform: 0xffffff },
+  a: { background: 0xf4f4f4, fog: [0xf4f4f4, 80, 180], ground: 0xdcdcdc, path: 0xa4a9b0, // 2026-11-28 neutral gray (previously background 0xf4f3ee, ground 0xe2dac8); v13e: day colors (2026-11-10), previously ground 0xeeede6, road 0xe0dfd7, edges 0xc9c7bf
+     lines: 0xffffff, buildingShell: 0xffffff, board: 0xfbfbfb, glass: { color: 0xdfe6ea, opacity: 0.2 }, edges: 0x8c949e,
+    cut: 0xd7d7d7, wall: 0xffffff, window: 0xd8e4ec, flooring: 0xfbfbfb, desk: 0xffffff, legs: 0xdbdbdb, chair: 0x26272c, monitor: 0x1c1d22, plant: 0x8dbf96, flowerPot: 0xffffff, kitchen: 0xefeee8, seat: 0xe4e4e4, carpet: null,
+    cam: 'perspective', fontBadge: '500 44px "JetBrains Mono"', whiteboard: { bg: '#ffffff', ink: '#151515', muted: '#8a8a8a', card: '#f4f4f4', font: 'Figtree' }, cheeks: false, platform: 0xffffff },
 };
 export let skin = SKINS.a;
 // v13e: slightly darker exposure so the colors in the sun do not fade. Since 2026-11-10 only Maketa (Diorama removed)
@@ -33,7 +33,7 @@ document.body.appendChild(labelRenderer.domElement);
 export const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
 export const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
 export function box(w, h, d, m, x = 0, y = 0, z = 0) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; return o; }
-export function texture(text, { bg, fg, font = '600 54px Inter', w = 384, h = 96, r = 18 } = {}) {
+export function texture(text, { bg, fg, font = '600 54px Figtree', w = 384, h = 96, r = 18 } = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
   if (bg) { g.fillStyle = bg; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, r); g.fill(); }
   g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = fg; g.fillText(text, w / 2, h / 2 + 2, w - 24);
@@ -47,7 +47,7 @@ function lights(scene, r, night = false) {
     Object.assign(sl.shadow.camera, { left: -r, right: r, top: r, bottom: -r, far: 160 }); scene.add(sl);
     return;
   }
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xe6e4dc, 1.55));
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xe4e4e4, 1.55));
   const sl = new THREE.DirectionalLight(0xffffff, 2.3); sl.position.set(-18, 40, 24); sl.castShadow = true;
   sl.shadow.mapSize.set(2048, 2048); sl.shadow.radius = 7; sl.shadow.bias = -0.0004;
   Object.assign(sl.shadow.camera, { left: -r, right: r, top: r, bottom: -r, far: 130 }); scene.add(sl);
@@ -56,12 +56,12 @@ function lights(scene, r, night = false) {
 // after sunset darkness around, a night sky in the windows and warm lamps (hanging, table, standing) with light.
 const NIGHT_BACKGROUND = 0x141927;
 export function interiorLights(scene, r) {
-  const hemi = new THREE.HemisphereLight(0xffffff, 0xe6e4dc, 1.5); scene.add(hemi);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xe4e4e4, 1.5); scene.add(hemi);
   const sl = new THREE.DirectionalLight(0xffffff, 2.3); sl.position.set(-18, 40, 24); sl.castShadow = true;
   sl.shadow.mapSize.set(2048, 2048); sl.shadow.radius = 7; sl.shadow.bias = -0.0004;
   Object.assign(sl.shadow.camera, { left: -r, right: r, top: r, bottom: -r, far: 130 }); scene.add(sl);
   const C = (h) => new THREE.Color(h);
-  const position = [C(NIGHT_BACKGROUND), C(skin.background)], hn = [C(0x8792c4), C(0xffffff)], hz = [C(0x2c2838), C(0xe6e4dc)];
+  const position = [C(NIGHT_BACKGROUND), C(skin.background)], hn = [C(0x8792c4), C(0xffffff)], hz = [C(0x2c2838), C(0xe4e4e4)];
   const sf = [C(0xaebcff), C(0xffffff)], ok = [C(0x1b2546), C(skin.window)];
   const windows = [], lamps = [], shades = []; scene.background = position[1].clone();
   const lerp = (pair, k, target) => target.copy(pair[0]).lerp(pair[1], k);

@@ -144,6 +144,7 @@ export function md(t, user = false) {
   const r = esc(s).split('\n'), out = []; // out: { h, block }
   for (let i = 0; i < r.length; i++) {
     const x = r[i];
+    if (!x.trim()) { if (out.length && !out.at(-1).gap && !out.at(-1).ph) out.push({ h: '<span class="mdGap"></span>', block: true, gap: true }); continue; } // empty line = visible gap, also before and after a list (2026-11-28)
     if (ROW_TAB.test(x) && SEPARATE_TAB.test(r[i + 1] || '')) {
       const cells = (y) => y.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
       const zar = cells(r[i + 1]).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : ''));
@@ -153,7 +154,7 @@ export function md(t, user = false) {
       i--; out.push({ h: h + '</tbody></table></div>', block: true }); continue;
     }
     const m = /^\u0000(\d+)\u0000$/.exec(x.trim());
-    if (m && blocks.has(+m[1])) { out.push({ h: x.trim(), block: true }); continue; }
+    if (m && blocks.has(+m[1])) { if (out.at(-1)?.gap) out.pop(); out.push({ h: x.trim(), block: true, ph: true }); continue; } // code and formula blocks have their own margin, no gap around them
     if (/^#{1,4}\s/.test(x)) { out.push({ h: `<b class="mdH">${inl(x.replace(/^#{1,4}\s/, ''))}</b>`, block: true }); continue; }
     if (/^\s*[-*•]\s/.test(x)) { out.push({ h: `<span class="mdLi${/^\s{2,}/.test(x) ? ' nest' : ''}">${inl(x.replace(/^\s*[-*•]\s/, ''))}</span>`, block: true }); continue; }
     const c = /^(\s*)(\d+)[.)]\s(.*)$/.exec(x);
@@ -162,6 +163,7 @@ export function md(t, user = false) {
     if (/^&gt;\s?/.test(x)) { out.push({ h: `<span class="mdQuote">${inl(x.replace(/^&gt;\s?/, ''))}</span>`, block: true }); continue; }
     out.push({ h: inl(user ? spaces(x) : x), block: false });
   }
+  while (out.at(-1)?.gap) out.pop();
   // <br> only between two lines of text (blocks wrap on their own)
   let h = '';
   out.forEach((o, i) => { if (i && !o.block && !out[i - 1].block) h += '<br>'; h += o.h; });

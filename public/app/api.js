@@ -9,6 +9,7 @@ import { SOURCE } from './source.js';
 import { M } from './modules.js';
 import { onConvControlCenter, onEventControlCenter, onChangeApp } from './control-center.js';
 import { canNotify, notify, onChangeNotifications, loadNotifications } from './alerts.js';
+import { setFloorRuns, loadWorkflows } from './workflows.js';
 
 export const CONV_STORE = {
   conv: new Map(), // id → summary { id, sid, floor, agent, title, parent, status, start, context, duration, count, changed, direct }
@@ -148,6 +149,7 @@ function apply(e) {
     case 'tool': emit('tool', { k: e.id ?? e.k, n: floorCount(e.floor), conv: e.conv, real: 1 }); break; // tools-bar.js: icon in the bar for 3 s
     case 'app': onChangeApp(e.files); break; // Control Center: frontend change → the app refreshes itself
     case 'file': case 'showFile': CONV_STORE.listen.forEach((f) => f(e.kind, e)); break; // agent wrote a file (file-view.js: refreshes the preview), without KS.ver, so the chat is not redrawn
+    case 'workflows': setFloorRuns(e.floor, e.runs); signal('workflows', e); break; // Workflow runs on a floor (workflows.js, server workflow-runs.js)
     case 'control-center': onEventControlCenter(e); break; // server code change or commit → new git state in the bar
   }
 }
@@ -208,6 +210,7 @@ async function sync() {
     for (const k of d.conversations) { const old = CONV_STORE.conv.get(k.id); CONV_STORE.conv.set(k.id, { ...old, ...k }); if (old?.status !== k.status) project(k, old); }
     CONV_STORE.limits = d.limits; signal('limits', d.limits);
     loadNotifications(); // the mute may have been toggled by another window during the outage
+    loadWorkflows(); // Workflow runs may have changed during the outage
   } catch {}
   CONV_STORE.messages.clear(); CONV_STORE.errors.clear(); // an open thread reloads its messages (renderConv)
   for (const x of CONV_STORE.floors.values()) x.when = 0;
@@ -220,6 +223,7 @@ export async function initConnection() {
     const d = await api('/api/state');
     for (const k of d.conversations) { CONV_STORE.conv.set(k.id, k); if (RUNNING.includes(k.status)) project(k, null); else recent(k); }
     CONV_STORE.limits = d.limits; signal('limits', d.limits);
+    loadWorkflows();
   } catch (e) { console.warn('Mesto agentov: /api/state –', e.message); }
   let was = false;
   // ?notif=1: this window shows notifications itself, the server then does not send its own macOS notification (os-notifications.js). After changing 🔔 a new connection.
