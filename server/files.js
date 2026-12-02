@@ -164,13 +164,32 @@ export function exist(paths, base) {
       const r = { path: abs, type: fileType(realPath, extensionFrom(name)), name };
       const v = vaultPath(realPath); if (v) r.vault = v;
       results[c] = r;
-    } catch { results[c] = null; }
+    } catch (e) { results[c] = e.code === 403 ? onDisk(c, base) : null; }
   }
   return { results };
 }
 
+// A path outside the allowed roots (2026-11-30): no preview, but when it exists on disk the chat makes it a link that reveals it in Finder.
+// Sensitive paths stay hidden (the same rule as inside the roots).
+function onDisk(c, base) {
+  try {
+    const abs = expand(c, base);
+    if (sensitive(abs.split(path.sep), abs)) return null;
+    const st = fs.statSync(abs);
+    return { path: abs, name: path.basename(abs) || abs, outside: true, dir: st.isDirectory() };
+  } catch { return null; }
+}
+// POST /api/file/open where 'finder': reveal any existing file or folder in Finder (open -R, nothing is launched)
+function reveal(filePath, base) {
+  const abs = expand(filePath, base);
+  if (!fs.existsSync(abs)) throw error(404, t('server.files.missing'));
+  if (PLATFORM !== 'darwin') return start([path.dirname(abs)]);
+  return new Promise((ok, wrong) => execFile('open', ['-R', abs], { timeout: 8000 }, (e) => (e ? wrong(error(500, 'Otvorenie zlyhalo')) : ok({ ok: true }))));
+}
+
 // POST /api/file/open – where: 'obsidian' (only files in the Brain vault, if `brain.kind` is obsidian) or 'app' (the default app, not executables)
 export function open(filePath, where, base) {
+  if (where === 'finder') return reveal(filePath, base);
   const { abs, real: realPath, st } = verifyPath(filePath, base);
   if (where === 'obsidian') {
     const v = vaultPath(realPath);

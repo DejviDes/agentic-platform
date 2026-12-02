@@ -3,7 +3,7 @@
 // in localStorage `agentic-mode`, the address ?demo or ?isReal overrides it. In real mode there are real agents on the floors (phase 3, api.js),
 // in the demo a simulation (world.js).
 import { BUILDINGS, DEMO_BUILDINGS, setBrainCount, setBrainGroups, setBrainBase } from './demo-data.js';
-import { $, ago } from './utils.js';
+import { $, ago, CALM } from './utils.js';
 import { t as T, locale } from './i18n.js';
 import { setLocation } from './daylight.js';
 
@@ -80,6 +80,7 @@ export async function loadWorld() {
   BUILDINGS.push(...DEMO_BUILDINGS);
   SOURCE.mode = 'demo';
   determineModules(null);
+  if (CALM) for (const k of MODULES) SOURCE.modules[k] = false; // calm demo: without Home, mail and mobile (fewer buildings, no badges)
 }
 
 export function toggleMode() {

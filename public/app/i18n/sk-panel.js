@@ -37,6 +37,7 @@ export default {
   "app.panel.hint.byWords": " · podľa slov ",
   "app.panel.hint.example": "Skús napríklad „vygeneruj 10 príkladov na indukciu“ alebo „spusti testy k príprave 08“.",
   "app.panel.hint.splits": " (rozdelí tímu)",
+  "app.panel.hint.dispatch": "Úlohy pre tímy ({n}), rozdelenie schválite vy",
   "app.panel.searchProject": "Hľadať projekt…",
   "app.panel.hot30": "zobraziť staršie (30 dní)",
   "app.panel.hot7": "iba posledných 7 dní",

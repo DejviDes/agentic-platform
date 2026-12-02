@@ -12,7 +12,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CLAUDE_BIN, MODELS, cleanEnv } from './agents.js';
+import { CLAUDE_BIN, latestModel, cleanEnv } from './agents.js';
 import { t } from './i18n.js';
 
 export const MAX_CALLS = 40, MAX_EXTRACT = 6000, DAYS_LOG = 30;
@@ -21,7 +21,7 @@ const nfc = (s) => String(s || '').normalize('NFC');
 const tail = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const tilde = (p) => (p && p.startsWith(os.homedir()) ? '~' + p.slice(os.homedir().length) : p);
 const dayKey = (t = new Date()) => t.toLocaleDateString('sv-SE');
-const modelHaiku = () => (MODELS.filter((m) => /haiku/.test(m.id)).at(-1) || {}).id || 'haiku';
+const modelHaiku = () => latestModel('haiku') || 'haiku';
 
 // ---------------------------------------------------------------- pure functions (test: tests/scribe.test.mjs, node -e)
 

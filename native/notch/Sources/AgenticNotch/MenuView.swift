@@ -31,6 +31,8 @@ struct MenuView: View {
             footer
         }
         .padding(12).frame(width: 360)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(WindowFit())
     }
 
     private var header: some View {
@@ -65,10 +67,11 @@ struct MenuView: View {
     private var waitingSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionTitle(L("Waiting for you", "Čaká na teba"), store.waiting.count)
-            if store.waiting.isEmpty { Text(L("Nothing is waiting.", "Nič nečaká.")).font(.system(size: 12)).foregroundStyle(.secondary) }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) { ForEach(store.waiting) { MenuItemRow(item: $0) } }
-            }.frame(maxHeight: 380).fixedSize(horizontal: false, vertical: true)
+            if store.waiting.isEmpty { Text(L("Nothing is waiting.", "Nič nečaká.")).font(.system(size: 12)).foregroundStyle(.secondary) } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) { ForEach(store.waiting) { MenuItemRow(item: $0) } }
+                }.frame(maxHeight: 380).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -124,7 +127,18 @@ struct MenuView: View {
             if store.quietManual, let q = store.quietUntil { Text(L("Quiet until ", "Ticho do ") + q.formatted(date: .omitted, time: .shortened)).font(.system(size: 11)).foregroundStyle(.secondary) }
             if settings {
                 VStack(alignment: .leading, spacing: 6) {
-                    Toggle(L("Notch also while the City is open", "Notch aj pri otvorenom Meste"), isOn: $store.notchAlways).font(.system(size: 12))
+                    HStack(spacing: 6) {
+                        Text(L("Show", "Zobraziť")).font(.system(size: 12))
+                        Spacer()
+                        ForEach([(Store.Display.notch, L("Notch", "Notch")), (.house, L("House", "Domček")), (.both, L("Both", "Oboje"))], id: \.0) { d, t in
+                            Button(t) { store.display = d; if d != .notch { store.houseClosed = false } }
+                                .buttonStyle(PillButton(kind: store.display == d ? .ok : .no, dark: false))
+                        }
+                    }
+                    if store.houseOn && (store.houseClosed || store.houseMini) {
+                        Button(L("Show the house", "Ukázať domček")) { store.showHouse() }.buttonStyle(PillButton(kind: .no, dark: false))
+                    }
+                    Toggle(L("Pop up also while the City is open", "Vyskakovať aj pri otvorenom Meste"), isOn: $store.notchAlways).font(.system(size: 12))
                     Toggle(L("Launch at login", "Spustiť pri prihlásení"), isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 })).font(.system(size: 12))
                     HStack {
                         if store.paired { Button(L("Unpair", "Odpárovať")) { store.unpair() }.buttonStyle(PillButton(kind: .no, dark: false)) }
@@ -164,4 +178,32 @@ struct MenuItemRow: View {
         .padding(9)
         .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.04)))
     }
+}
+
+/// MenuBarExtra(.window) grows with its content but never shrinks back, so the panel stays tall with the content
+/// centred in it. This keeps the window at the content's fitting size, with its top edge under the menu bar.
+struct WindowFit: NSViewRepresentable {
+    final class Probe: NSView {
+        private var pending = false
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); schedule() }
+        override func layout() { super.layout(); schedule() }
+        private func schedule() {
+            guard !pending else { return }
+            pending = true
+            DispatchQueue.main.async { [weak self] in self?.pending = false; self?.fit() }
+        }
+        private func fit() {
+            guard let w = window, let content = w.contentView else { return }
+            let h = ceil(content.fittingSize.height)
+            guard h > 0, abs(w.contentLayoutRect.height - h) > 0.5 else { return }
+            var f = w.frame
+            let chrome = f.height - w.contentLayoutRect.height
+            let top = f.maxY
+            f.size.height = h + chrome
+            f.origin.y = top - f.size.height
+            w.setFrame(f, display: true)
+        }
+    }
+    func makeNSView(context: Context) -> NSView { Probe() }
+    func updateNSView(_ v: NSView, context: Context) { v.needsLayout = true }
 }

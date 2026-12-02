@@ -107,6 +107,48 @@ function drawNotch() {
     + (notch.devices && !list.length ? `<div class="nsP">${esc(t('app.settings.notch.none'))}</div>` : '')
     + list.map((x) => `<div class="nsNotchDev"><div><b>${esc(x.name)}</b>${x.unlocked ? ` <span class="nsP">${esc(t('app.settings.notch.unlocked'))}</span>` : ''}<div class="nsP">${esc(x.lastUsed ? t('app.settings.notch.lastUsed', { when: ago(new Date(x.lastUsed).getTime()) }) : t('app.settings.notch.yetUnused'))}</div></div><button class="btn no" data-nsnr="${esc(x.id)}">${esc(t('app.settings.notch.remove'))}</button></div>`).join('');
 }
+// Restart server (2026-12-01, Settings › Mac): confirmation in the row (own control, never confirm()), then the phase from GET /api/restart once a second
+// (self-test, waiting for N turns, restarting). When the server answers with another start time (or after an outage), the app reloads.
+// The POST address is only-click on the server (server.js) and banned for agents (agents.js CLICK_API). Cost: DOM only, polling only during a restart.
+const rs = { open: false, phase: null, pending: 0, running: null, available: true, started: 0, down: false, error: '', timer: 0 };
+async function restartInfo() {
+  const r = await fetch('/api/restart', { cache: 'no-store' });
+  if (r.status === 401) return { locked: true }; // the new server wants the lock again: reload shows the lock screen
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+async function openRestart() {
+  rs.open = true; rs.error = ''; drawRestart();
+  try { const d = await restartInfo(); rs.running = d.running ?? null; rs.available = d.available !== false; rs.started = d.started || 0; if (d.restart) { rs.open = false; rs.phase = d.restart.phase; rs.pending = d.restart.pending; pollRestart(); } } catch {}
+  drawRestart();
+}
+async function confirmRestart() {
+  rs.open = false; rs.phase = 'selftest'; rs.error = ''; rs.down = false; drawRestart();
+  const r = await fetch('/api/control-center/restart', { method: 'POST' }).catch(() => null), d = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok) { rs.phase = null; rs.error = d.error || t('app.settings.serverNotResponding'); return drawRestart(); }
+  rs.phase = 'pending'; rs.pending = d.pending || 0; drawRestart(); pollRestart();
+}
+function pollRestart() {
+  clearTimeout(rs.timer);
+  rs.timer = setTimeout(async () => {
+    try {
+      const d = await restartInfo();
+      if (d.locked || rs.down || (rs.started && d.started !== rs.started)) { rs.phase = 'back'; drawRestart(); setTimeout(() => location.reload(), 600); return; }
+      if (!rs.started) rs.started = d.started || 0;
+      if (d.restart) { rs.phase = d.restart.phase; rs.pending = d.restart.pending; } else { rs.phase = null; drawRestart(); return; } // the restart was called off (self-test failed in another request)
+    } catch { rs.down = true; rs.phase = 'down'; }
+    drawRestart(); pollRestart();
+  }, 1000);
+}
+function drawRestart() {
+  const el = document.querySelector('#nsWindow .nsRestart'); if (!el) return;
+  const phase = { selftest: t('app.settings.restart.selftest'), pending: t('app.settings.restart.pending', { n: rs.pending }), end: t('app.settings.restart.end'), down: t('app.settings.restart.down'), back: t('app.settings.restart.back') }[rs.phase];
+  el.innerHTML = phase ? `<div class="nsRestartBox"><span class="point doing"></span><b>${esc(phase)}</b></div>`
+    : rs.open ? (rs.available ? `<div class="nsRestartBox"><div><b>${esc(t('app.settings.restart.confirm'))}</b><div class="nsP">${esc(rs.running == null ? '' : rs.running ? t('app.settings.restart.running', { n: rs.running }) : t('app.settings.restart.runningNone'))}</div></div>
+        <div class="btns"><button class="btn ok" data-nsrs="yes">${esc(t('app.settings.restart.yes'))}</button><button class="btn no" data-nsrs="no">${esc(t('app.settings.restart.no'))}</button></div></div>`
+      : `<div class="nsP">${esc(t('app.settings.restart.unavailable'))}</div>`)
+    : rs.error ? `<div class="nsP nsRestartErr">${esc(t('app.settings.restart.failed', { error: rs.error }))}</div>` : '';
+}
 const SETTINGS = [
   { category: 'appearance', nm: 'language', pick: { options: ['en', 'sk'], read: () => language(), write: changeLanguage } },
   { category: 'appearance', nm: 'theme', pick: { options: ['system', 'light', 'dark'], read: () => themePref(), write: chooseTheme } },
@@ -132,8 +174,11 @@ const SETTINGS = [
   { category: 'alerts', nm: 'bell', 
     pick: { options: ['enabled', 'silent', 'quiet', 'disabled'], read: () => alertState(), write: (v) => chooseAlerts(v) } },
   { category: 'mac', nm: 'notch', action: { label: 'app.settings.notch.pair', click: pairNotch } },
+  // the house of Agentic Notch (native/notch House.swift) after it was closed: the app handles agentic-notch://house (and starts if it is not running)
+  { category: 'mac', nm: 'house', action: { label: 'app.settings.house.show', click: () => { const a = document.createElement('a'); a.href = 'agentic-notch://house'; a.click(); } } },
   { category: 'mac', nm: 'sleep',
     pick: { options: ['common', 'agents', 'never'], read: () => sleep?.mode ?? null, write: (v) => chooseSleep(v) } },
+  { category: 'mac', nm: 'restart', action: { label: 'app.settings.restart.button', click: () => (rs.phase ? null : openRestart()) } },
   { category: 'devices', nm: 'mobileDone', 
     pick: { options: ['always', 'outsideMac', 'no'], read: () => mobileDoneState(), write: (v) => chooseMobileDone(v) } },
   { category: 'usage', nm: 'saving', 
@@ -176,6 +221,7 @@ function buildWindow() {
     if (p) { if (n.prep) { p.classList.add('nsPrep'); p.setAttribute('role', 'switch'); } r.querySelector('.nsOv').append(p); }
     el.querySelector(`.nsSec[data-category="${n.category}"]`).append(r);
     if (n.nm === 'notch') { const x = document.createElement('div'); x.className = 'nsNotch'; r.after(x); } // code and paired apps under the row (drawNotch)
+    if (n.nm === 'restart') { const x = document.createElement('div'); x.className = 'nsRestart'; r.after(x); } // confirmation and restart phase under the row (drawRestart)
   }
   el.addEventListener('click', async (e) => {
     if (e.target === el || e.target.closest('[data-nsz]')) return closeWindow();
@@ -184,6 +230,7 @@ function buildWindow() {
     const vp = e.target.closest('[data-vzp]'); if (vp) return toggleScheduled(vp);
     const vb = e.target.closest('[data-vb]'); if (vb) { closeWindow(); M.home?.openModule(vb.dataset.vb); setState({ houseTab: 'team' }); refreshPanel(); return; } // scheduled task → the agent's building
     const nr = e.target.closest('[data-nsnr]'); if (nr) return removeNotch(nr.dataset.nsnr);
+    const rb = e.target.closest('[data-nsrs]'); if (rb) { if (rb.dataset.nsrs === 'yes') return confirmRestart(); rs.open = false; return drawRestart(); }
     const r = e.target.closest('.nsR'), n = r && SETTINGS.find((x) => x.nm === r.dataset.nm); if (!n) return;
     const v = e.target.closest('[data-nsv]');
     if (v && n.pick) { await n.pick.write(v.dataset.nsv); return drawControl(n); }

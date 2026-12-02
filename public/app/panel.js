@@ -4,15 +4,17 @@
 import * as THREE from 'three';
 import { active, houseAgent, homeModule, filter, city, setState, workroom, DISTRICT, selectedAgent } from './state.js';
 import { $, esc, ago, rnd, STANDALONE, pick } from './utils.js';
-import { BUILDINGS, HOME_BUILDINGS, HOME_TEAM, BRAIN_COUNT, BRAIN_GROUPS, NOTES } from './demo-data.js';
+import { BUILDINGS, HOME_BUILDINGS, HOME_TEAM, BRAIN_COUNT, BRAIN_GROUPS, NOTES, demoSplit } from './demo-data.js';
 import { initTools, onTool } from './tools-bar.js';
 import { initRouter } from './router.js';
 import { nextMode, LOCATION, MODE, simTime, eastWest } from './daylight.js';
-import { ACTIONS, emit, route, WORLD } from './world.js';
+import { ACTIONS, emit, route, WORLD, change } from './world.js';
 import { flyToBrain, enterFloor } from './navigation.js';
 import { timeShort, initConversations, convState, hasHomeChat, openAgent, openConv, send, renderConv, focusWatchdog, tabInCode, inCodeCursor, height } from './conversations.js';
 import { runningInBackground, threadNumber, floorId, agentIndex, CONV_STORE, loadConv, floorCount, send as apiSend, permission, isReal, messageConv, stop } from './api.js';
 import { drawControlCenter, floorLabel } from './control-center.js';
+import { demoDispatchPropose, drawDemoDispatch } from './dispatch.js';
+import { demoChatOn } from './demo-chat.js';
 import { initAlerts, notify, beep } from './alerts.js';
 import { ico, agentIcon } from './icons.js';
 import { M } from './modules.js';
@@ -80,6 +82,8 @@ function closeSelect() { $('fromDestUi').classList.remove('on'); }
 function refreshHint() {
   const text = $('zText').value.trim();
   if (!text) { $('hint').innerHTML = tt('app.panel.hint.example'); return; }
+  const split = !isReal() && !$('fromDest').value ? demoSplit(text) : null; // demo: a task with several parts goes to the dispatch card (dispatch.js)
+  if (split) { $('hint').innerHTML = `→ <b>${tt('app.panel.hint.dispatch', { n: split.parts.length })}</b>`; return; }
   const r = route(text, $('fromDest').value || null), a = WORLD.floors.get(r.n).agents[r.a];
   $('hint').innerHTML = `→ <b>${esc(floorLabel(r.n))} · ${esc(a.name)}</b>${r.a === 0 ? tt('app.panel.hint.splits') : ''}${r.reason.length ? `${tt('app.panel.hint.byWords')}${r.reason.slice(0, 3).map((d) => `„${esc(d)}…“`).join(', ')}` : ''}`;
 }
@@ -96,6 +100,7 @@ export function refreshPanel() {
   drawControlCenter(); // Control Center bar: only on its floor, hidden otherwise (redrawn only on change)
   const inFloors = active?.kind === 'floor';
   const real = isReal();
+  drawDemoDispatch(!inFloors && !workroom && !real && DISTRICT === 'city'); // demo: the dispatch card above the task status (dispatch.js)
   // wave 2: the "What needs to be done?" router is the only input field in the city and in Home (the old field with the project picker only in the demo)
   const prMode = !inFloors && real; $('panel').classList.toggle('prMode', prMode);
   // Brain card: in real mode data from /api/brain (brain.js), otherwise a sample (demo only); written only on change
@@ -104,7 +109,7 @@ export function refreshPanel() {
   const homePanel = !inFloors && DISTRICT === 'home' && (!workroom || !!homeModule);
   document.body.classList.toggle('prNew', workroom && !inFloors && !homePanel);
   if (homePanel) return M.home?.renderHome(); // Home building Chat tab: renderHome hands the drawing over to conversations.js (renderConv)
-  if (inFloors && real) return renderConv(); // phase 3: floor = conversations with real agents (the Tasks tab was removed 2026-11-18)
+  if (inFloors && (real || demoChatOn(active.n))) return renderConv(); // demo: a demo conversation opened from the Workroom (demo-chat.js) // phase 3: floor = conversations with real agents (the Tasks tab was removed 2026-11-18)
   $('panel').classList.remove('convMode');
   if (selectedAgent !== null && inFloors && !real) return refreshDetail();
   $('agEnter').classList.toggle('on', inFloors && real);
@@ -113,7 +118,7 @@ export function refreshPanel() {
   const count = (k) => ul.filter((u) => k === 'all' || u.column === k || (k === 'doing' && u.column === 'flies')).length;
   const order = { pending: 0, doing: 1, flies: 1, rad: 2, done: 3 };
   const list = ul.filter((u) => filter === 'all' || u.column === filter || (filter === 'doing' && u.column === 'flies'))
-    .sort((a, b) => order[a.column] - order[b.column] || (a.column === 'done' ? (b.end ?? b.time) - (a.end ?? a.time) : b.progress - a.progress)).slice(0, 40);
+    .sort((a, b) => (b.fresh && b.column !== 'done' ? 1 : 0) - (a.fresh && a.column !== 'done' ? 1 : 0) || order[a.column] - order[b.column] || (a.column === 'done' ? (b.end ?? b.time) - (a.end ?? a.time) : b.progress - a.progress)).slice(0, 40);
   const ch = ['all', 'rad', 'doing', 'pending', 'done'].map((x) => [x, tt('app.panel.chip.' + x)]);
   $('content').innerHTML = `
     <div class="headline"><span class="serif">${tt('app.panel.taskState')}</span><span class="mono">${inFloors ? esc(floorLabel(active.n)) : tt('app.panel.wholeCity')}</span></div>
@@ -391,7 +396,7 @@ const stepTag = (a) => { const u = a.task; return a.status === 'work' && u?.step
 // ×N badge by the name in the label above the figure (CSS2D tag, which is overwritten here anyway): the teammate runs in 2+ threads at once
 const xN = (a) => { const n = active?.n && a.k ? runningInBackground(floorId(active.n), a.k).length : 0; return n >= 2 ? `<span class="x" title="${tt('app.panel.xN', { n })}">×${n}</span>` : ''; };
 export function selectAgent(i) {
-  if (isReal() && active?.kind === 'floor') { openAgent(i); refreshTeam(); return; } // phase 3: its newest conversation
+  if ((isReal() || demoChatOn(active?.n)) && active?.kind === 'floor') { openAgent(i); refreshTeam(); return; } // demo City & Teams (?teams): the chat as in real mode // phase 3: its newest conversation
   setState({ selectedAgent: i }); refreshTeam(); refreshPanel(); if (i !== null) $('content').scrollTop = 1e6;
 }
 export function setCrumbs() {
@@ -475,6 +480,7 @@ export function initPanel() {
       catch (e) { $('zText').value = text; toast(tt('app.panel.unsent', { error: e.message })); }
       return;
     }
+    if (!$('fromDest').value && demoDispatchPropose(text)) { change(); return; } // demo: several parts → the card with the split, a click on "Start all" starts the round
     if (r.a === 0) ACTIONS.assignFloor(r.n, text); else ACTIONS.agent(r.n, r.a, text);
     toast(r.a === 0 ? tt('app.panel.splits', { n: r.n, name: a.name }) : tt('app.panel.got', { n: r.n, name: a.name }));
     emit('brain', { n: r.n, a: r.a, direction: 'reads' });
@@ -492,7 +498,7 @@ export function initPanel() {
   $('brainCard').onclick = () => { enterFloor('Second Brain'); }; // 2026-11-24: straight to the floor with activity and orphaned notes
   initConversations(toast); initBrain(); // Brain detail: clicks and loading /api/brain (brain.js)
   $('agSend').onclick = () => {
-    if (isReal()) return send();
+    if (isReal() || (active?.kind === 'floor' && demoChatOn(active.n))) return send(); // demo City & Teams (?teams): the chat as in real mode
     const v = $('agText').value.trim(); if (!v || selectedAgent === null) return; $('agText').value = ''; height(); ACTIONS.agent(active.n, selectedAgent, v); refreshPanel();
   };
   $('agText').onkeydown = (e) => {

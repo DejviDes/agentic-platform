@@ -85,7 +85,7 @@ for (const c of ['echo x > data/conversations.json', 'cp a data/povolenia.json',
   assert.ok(bash(c), `Bash should deny the write: ${c}`);
 
 // ---------- approval API: the English routes and the original Slovak ones ----------
-for (const api of ['/api/control-center/commit', '/api/control-center/push', '/api/permission', '/api/card', '/api/claude-app', '/api/new-session', '/api/rules', '/api/sorting/approve', '/api/inbox', '/api/house/diary', '/api/mail/pass/action', '/api/library/rating', '/api/garden/uncheck', '/api/playground/write', '/api/tasks/change', '/api/dispatch/run', '/api/brain/answer', '/api/chronicler/run', '/api/scribe',
+for (const api of ['/api/control-center/commit', '/api/control-center/push', '/api/control-center/restart', '/api/permission', '/api/card', '/api/claude-app', '/api/new-session', '/api/rules', '/api/sorting/approve', '/api/inbox', '/api/house/diary', '/api/mail/pass/action', '/api/library/rating', '/api/garden/uncheck', '/api/playground/write', '/api/tasks/change', '/api/dispatch/run', '/api/brain/answer', '/api/chronicler/run', '/api/scribe',
   '/api/centrala/commit', '/api/centrala/push', '/api/povolenie', '/api/karta', '/api/claude-appka', '/api/nova-session', '/api/pravidla', '/api/triedenie/schval', '/api/dom/dennik', '/api/posta/pas/akcia', '/api/kniznica/hodnotenie', '/api/zahrada/odskrtni', '/api/ihrisko/zapis', '/api/ulohy/zmen', '/api/dispecing/spusti', '/api/mozog/odpoved', '/api/kronikar/spusti', '/api/zapisovac']) {
   assert.ok(bash(`curl -s -X POST http://127.0.0.1:4747${api}`, os.tmpdir()), `API should be banned (outside the City too): ${api}`);
   assert.ok(bash(`curl -s -X POST http://localhost:4748/m${api}`, os.tmpdir()), `mobile API should be banned: ${api}`);

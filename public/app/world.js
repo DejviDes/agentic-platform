@@ -2,7 +2,7 @@
 // Demo mode: simulation (autopilot, random tasks). Real mode (phase 3): team = lead + .claude/agents/ from the server,
 // states and tasks are set by api.js from real conversations, the simulation does not run.
 // Created by splitting the prototype public/dizajn-v12d.html (phase 1). Module map: brain Projekty/mesto-agentov/technika.md.
-import { rnd, pick } from './utils.js';
+import { rnd, pick, CALM } from './utils.js';
 import { t as T } from './i18n.js';
 import { BUILDINGS, COLORS, WORDS, teamFor } from './demo-data.js';
 import { SOURCE } from './source.js';
@@ -30,6 +30,15 @@ export function createWorld() {
     if (real) continue; // real tasks and states come from the server (api.js)
     const spec = agents.slice(1);
     log(p.n, 0, 'assistant', T('app.world.amLead', { n: p.n }));
+    if (CALM && b.pavilion) continue; // the Brain has no tasks in the calm demo
+    if (CALM) { // calm demo: a single task per active floor (3 to 5 in the whole list), frozen (u.hold), nothing moves on its own
+      const a = p.status === 'pending' ? spec.find((x) => x.request) || spec[0] : spec[0];
+      if (p.status === 'work' || p.status === 'pending') { const u = newTask(p.n, a.i, a.tasks[0], 'doing', p.status === 'pending' ? 0.8 : 0.35 + (p.n.length % 3) * 0.15); u.hold = true; a.task = u; a.status = 'work'; log(p.n, a.i, 'assistant', T('app.world.workingOn', { text: u.text })); }
+      if (p.status === 'pending') spec.filter((x) => x !== a).slice(0, 2).forEach((x, k) => { const u = newTask(p.n, x.i, x.tasks[0], 'doing', 0.3 + k * 0.2); u.hold = true; x.task = u; x.status = 'work'; }); // the waiting floor has more agents at work, so the office is alive
+      else if (p.status === 'done') { const u = newTask(p.n, a.i, a.tasks[a.tasks.length - 1], 'done', 1); u.hold = true; u.time = WORLD.time - 240; }
+      if (p.status === 'pending') { a.status = 'pending'; a.task.column = 'pending'; log(p.n, a.i, 'assistant', T('app.world.needApproval')); }
+      continue;
+    }
     if (p.status === 'work' || p.status === 'pending') spec.slice(0, 3).forEach((a) => { const u = newTask(p.n, a.i, a.tasks[0], 'doing', rnd(0.1, 0.7)); a.task = u; a.status = 'work'; log(p.n, a.i, 'assistant', T('app.world.workingOn', { text: u.text })); });
     if (p.status === 'pending') { const a = spec.find((x) => x.request && x.task) || spec[0]; a.status = 'pending'; a.task.column = 'pending'; a.task.progress = 0.8; log(p.n, a.i, 'assistant', T('app.world.needApproval')); }
     spec.forEach((a) => { if (Math.random() < 0.6) newTask(p.n, a.i, a.tasks[a.tasks.length - 1], 'done', 1); });
@@ -39,7 +48,7 @@ export function createWorld() {
 
 function finish(n, u) {
   const P = WORLD.floors.get(n), a = P.agents[u.a];
-  if (a.request && !u.approved && Math.random() < 0.4 && !P.agents.some((x) => x.status === 'pending')) {
+  if (a.request && !u.approved && !CALM && Math.random() < 0.4 && !P.agents.some((x) => x.status === 'pending')) {
     u.column = 'pending'; u.progress = 0.8; a.status = 'pending'; log(n, u.a, 'assistant', T('app.world.needApproval')); emit('pending', { n, a: u.a }); change(); return;
   }
   u.column = 'done'; u.progress = 1; u.end = WORLD.time; a.status = 'done'; a.timer = 2.4; a.task = null;
@@ -65,7 +74,7 @@ export function tickWorld(dt) {
       if (u.p !== n) continue;
       const a = P.agents[u.a];
       if (u.column === 'flies') { u.flies -= dt; if (u.flies <= 0) { u.column = 'doing'; a.status = 'work'; a.task = u; log(n, u.a, 'assistant', T('app.world.takingTask', { text: u.text })); } }
-      else if (u.column === 'doing' && a.status === 'work') {
+      else if (u.column === 'doing' && a.status === 'work' && !u.hold) {
         u.progress = Math.min(1, u.progress + dt / u.duration);
         if (Math.random() < dt * 0.1) { emit('brain', { n, a: u.a, direction: 'reads' }); if (a.tool) emit('tool', { k: a.tool, n }); }
         if (u.progress >= 1) finish(n, u);
@@ -77,7 +86,7 @@ export function tickWorld(dt) {
     }
   }
   // demo autopilot so the city lives
-  if (WORLD.time - WORLD.auto > 6) {
+  if (!CALM && WORLD.time - WORLD.auto > 6) {
     WORLD.auto = WORLD.time;
     const active = WORLD.tasks.filter((u) => ['doing', 'flies', 'rad'].includes(u.column)).length;
     if (active < 10) { const [n, P] = pick([...WORLD.floors]); const a = pick(P.agents.slice(1)); newTask(n, a.i, pick(a.tasks)); }

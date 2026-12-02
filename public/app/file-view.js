@@ -67,7 +67,7 @@ export function markFiles(root) {
       const p = pathFromCode(c.textContent); if (!p) continue;
       const e = fromMemory(z, p);
       if (e === undefined) demand(z, p);
-      else if (e) { c.classList.add('file'); c.dataset.file = p; c.title = t('app.file.previewTitle', { where: e.vault ? 'Obsidian' : t('app.file.openInApp') }); }
+      else if (e) { c.classList.add('file'); c.dataset.file = p; c.title = e.outside ? t('app.file.finderTitle') : t('app.file.previewTitle', { where: e.vault ? 'Obsidian' : t('app.file.openInApp') }); }
     }
   }
 }
@@ -82,6 +82,7 @@ export async function clickFile(path, base, meta) {
   let e = fromMemory(base, path);
   if (e === undefined) { demand(base, path); clearTimeout(verifyT); verifyT = 0; await sendVerification(); e = fromMemory(base, path); }
   if (!e) return toastS(t('app.file.notFound', { path }));
+  if (e.outside) return openOutside(e.path, 'finder'); // outside the allowed folders (2026-11-30): no preview, reveal in Finder
   if (meta) return openOutside(e.path, e.vault ? 'obsidian' : 'app');
   openPreview(e.path, base);
 }
@@ -203,7 +204,7 @@ export function initFile(toast, base) { // base() = folder of the open conversat
   if (el) return;
   el = document.createElement('aside'); el.id = 'filePreview'; el.className = 'box';
   el.innerHTML = `<div class="nsTurn" title="${esc(t('app.file.drag'))}"></div><div class="nsH"><div class="nsWhom"><b class="nsName"></b><span class="nsRel mono"></span></div>
-    <span class="nsBtns"><button type="button" class="nsBtn" data-ns="obsidian" hidden title="${esc(t('app.file.obsidianTitle'))}">Obsidian</button><button type="button" class="nsBtn" data-ns="web" hidden title="${esc(t('app.file.webTitle'))}">${esc(t('app.file.code'))}</button><button type="button" class="nsBtn" data-ns="app" title="${esc(t('app.file.appTitle'))}">${esc(t('app.file.open'))}</button><button type="button" class="nsBtn nsIco" data-ns="wrap" title="${esc(t('app.file.wrap'))}">⏎</button><button type="button" class="nsBtn nsIco" data-ns="whole" title="${esc(t('app.file.whole'))}">⤢</button><button type="button" class="nsBtn nsIco" data-ns="window" title="${esc(t('app.file.newWindow'))}">⧉</button><button type="button" class="nsBtn nsIco" data-ns="refresh" title="${esc(t('app.file.again'))}">${ico('refresh')}</button><button type="button" class="nsBtn nsIco" data-ns="close" title="${esc(t('app.file.closeEsc'))}">${ico('x')}</button></span></div>
+    <span class="nsBtns"><button type="button" class="nsBtn" data-ns="obsidian" hidden title="${esc(t('app.file.obsidianTitle'))}">Obsidian</button><button type="button" class="nsBtn" data-ns="web" hidden title="${esc(t('app.file.webTitle'))}">${esc(t('app.file.code'))}</button><button type="button" class="nsBtn" data-ns="app" title="${esc(t('app.file.appTitle'))}">${esc(t('app.file.open'))}</button><button type="button" class="nsBtn" data-ns="finder" title="${esc(t('app.file.finderTitle'))}">Finder</button><button type="button" class="nsBtn nsIco" data-ns="wrap" title="${esc(t('app.file.wrap'))}">⏎</button><button type="button" class="nsBtn nsIco" data-ns="whole" title="${esc(t('app.file.whole'))}">⤢</button><button type="button" class="nsBtn nsIco" data-ns="window" title="${esc(t('app.file.newWindow'))}">⧉</button><button type="button" class="nsBtn nsIco" data-ns="refresh" title="${esc(t('app.file.again'))}">${ico('refresh')}</button><button type="button" class="nsBtn nsIco" data-ns="close" title="${esc(t('app.file.closeEsc'))}">${ico('x')}</button></span></div>
     <div class="nsBody"></div>`;
   document.body.appendChild(el);
   // wrapping (on by default) and width are remembered

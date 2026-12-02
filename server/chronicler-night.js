@@ -1,6 +1,6 @@
 // chronicler-night.js – nightly Chronicler (2026-11-25): once a day (23:30) goes through what was decided and done in that day's conversations
 // and tidies up the projects' notes. The server prepares the material WITHOUT Claude (floors with conversations that day, their notes target,
-// today's commits, an excerpt of turns up to ~60,000 characters, Scribe records), then one Sonnet run (effort medium) on the virtual floor
+// today's commits, an excerpt of turns up to MAX_MATERIALS characters, leftover floors carried to the next night, Scribe records), then one Sonnet run (effort medium) on the virtual floor
 // `controlCenter/chronicler` (virtual-floors.js). Clear things it fixes itself, unclear ones it sends as a question via the confirm_question tool (agents.js
 // → addQuestion). Questions are in data/chronicler-questions.json, the app shows them in the Brain (GET /api/brain → questions), the answer goes through
 // a POST to the answer endpoint in the Brain (only a click in the app, not from mobile). After a while (DELAY) the server sends the answers to the Chronicler in one short run.
@@ -20,7 +20,9 @@ import { t } from './i18n.js';
 
 export const FLOOR = 'control-center/chronicler', TASK = 'chronicler-night';
 export const MODEL = 'claude-sonnet-5-5';
-export const MAX_MATERIALS = 60000, MAX_PENDING = 12, MAX_QUESTIONS = 200, DELAY = 45e3;
+// MAX_MATERIALS: the whole material goes into one Sonnet run (cost), 150,000 characters ≈ 40k tokens (2026-12-02, was 60,000 and busy days dropped 3–4 floors).
+// Floors that still do not fit are carried over to the next night (data/chronicler-carry.json, at most CARRY_DAYS old).
+export const MAX_MATERIALS = 150000, CARRY_DAYS = 3, MAX_PENDING = 12, MAX_QUESTIONS = 200, DELAY = 45e3;
 const TASKS = { [TASK]: { n: 'Kronikár', h: 23, m: 30, window: 10 * 3600e3 } }; // the Mac was asleep at night: catch up in the morning until 9:30
 const HOME = os.homedir();
 const nfc = (s) => String(s || '').normalize('NFC');
@@ -30,7 +32,7 @@ const block = (s, n) => { s = String(s ?? '').trim().replace(/\n{3,}/g, '\n\n');
 
 let DATA = null, emit = () => {}, findFloor = null, sendMessage = null;
 let targets = []; // [{ pid, n, P, c }] from the latest material: where the Chronicler may write
-let materials = null;
+let materials = null, leftover = null; // leftover: floors that did not fit into the running night's material
 let Q = { questions: [] };
 
 // ---------------------------------------------------------------- where it may write
@@ -66,33 +68,52 @@ function commitsWindow(repoPath, from, po) {
   } catch { return []; } // not a repository
 }
 
-// date YYYY-MM-DD → { date, from, po, floors: [{ id, n, P, c, conv, commits, scribe }], unresolved }
+// floors left over from earlier nights: [{ date, id }]
+const fileCarry = () => DATA && path.join(DATA, 'chronicler-carry.json');
+function loadCarry() { try { return JSON.parse(fs.readFileSync(fileCarry(), 'utf8')).floors || []; } catch { return []; } }
+function saveCarry(floors) { if (DATA) try { fs.writeFileSync(fileCarry(), JSON.stringify({ floors }, null, 1)); } catch (e) { console.warn('kronikar (presun):', e.message); } }
+const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 864e5);
+
+// date YYYY-MM-DD → { date, from, po, floors: [{ id, n, P, c, conv, commits, scribe, day }], unresolved }
+// Carried floors (z.carry or data/chronicler-carry.json) from up to CARRY_DAYS earlier days come first, with their own day.
 export function collectMaterials(date, z = {}) {
+  const carry = (z.carry || loadCarry()).filter((x) => x.date < date && daysBetween(x.date, date) <= CARRY_DAYS);
+  const days = [...new Set(carry.map((x) => x.date))].sort();
+  const earlier = days.flatMap((dd) => dayMaterials(dd, z, new Set(carry.filter((x) => x.date === dd).map((x) => x.id))).floors);
+  const d = dayMaterials(date, z);
+  return { ...d, floors: [...earlier, ...d.floors] };
+}
+
+function dayMaterials(date, z, only = null) {
   const from = new Date(`${date}T00:00:00`).getTime(), po = from + 864e5;
   const turns = (z.turnsWindow || turnsWindow)(from, po), find = z.findFloor || findFloor, target = z.noteTarget || noteTarget;
   const by = new Map();
   for (const x of turns) {
-    if (x.floor === FLOOR) continue;
+    if (x.floor === FLOOR || (only && !only.has(x.floor))) continue;
     const P = find?.(x.floor); if (!P || P.virtual) continue;
     const c = target(P); if (!c || c.kind === 'none') continue;
     if (!by.has(P.id)) by.set(P.id, { id: P.id, n: P.n, P, c, conv: [] });
     by.get(P.id).conv.push(x);
   }
   const isOn = (z.recordsFrom || recordsFrom)(from).filter((r) => r.when < po && r.result !== 'skipped');
-  const floors = [...by.values()].map((p) => ({ ...p, commits: (z.commits || commitsWindow)(p.P.path, from, po), scribe: isOn.filter((r) => r.floor === p.id) }));
+  const floors = [...by.values()].map((p) => ({ ...p, day: date, commits: (z.commits || commitsWindow)(p.P.path, from, po), scribe: isOn.filter((r) => r.floor === p.id) }));
   const unresolved = (z.unresolved || unresolvedCards)().filter((x) => by.has(x.floor));
   return { date, from, po, floors, unresolved };
 }
 
 const isOnText = () => ({ proposed: t('prompt.chronicler.isOn.proposed'), accepted: t('prompt.chronicler.isOn.accepted'), rejected: t('prompt.chronicler.isOn.rejected'), skipWrite: t('prompt.chronicler.isOn.skipWrite'), error: t('prompt.chronicler.isOn.error'), cancelled: t('prompt.chronicler.isOn.cancelled') }); // function: the language is set only after world.json is loaded
-// material → text for the Chronicler, at most `max` characters (turns get trimmed, the last floors may drop out)
+// material → text for the Chronicler, at most `max` characters (turns get trimmed, the last floors may drop out;
+// the dropped ones end up in d.leftover = [{ date, id }] and are carried over to the next night)
 export function materialText(d, max = MAX_MATERIALS) {
   const time = (t) => { const x = new Date(t); return `${p2(x.getHours())}:${p2(x.getMinutes())}`; };
   let out = t('prompt.chronicler.materials', { date: d.date, n: d.floors.length });
   let omitted = 0;
+  d.leftover = [];
+  const leave = (p) => d.leftover.push({ date: p.day || d.date, id: p.id });
   for (const p of d.floors) {
     const c = p.c, dest = c.file ? tilde(c.file) + (c.kind === 'dir' ? t('prompt.chronicler.default', { folder: tilde(c.folder) }) : '') : t('prompt.chronicler.fileBy', { folder: tilde(c.folder) });
     let h = t('prompt.chronicler.floor', { n: p.n, id: p.id, dest, missing: c.file && !c.exists ? t('prompt.chronicler.missing') : '' });
+    if (p.day && p.day !== d.date) h += t('prompt.chronicler.carried', { date: p.day });
     h += p.commits.length ? t('prompt.chronicler.commits', { commits: p.commits.map((x) => `- ${x}`).join('\n') }) : t('prompt.chronicler.withoutCommits');
     const isOn = [...p.scribe.filter((r) => r.result !== 'proposed' || d.unresolved.some((x) => x.id === r.card)), ...[]];
     if (isOn.length) h += t('prompt.chronicler.scribe', { writes: isOn.map((r) => `- ${isOnText()[r.result] || r.result}${r.text ? `: ${row(r.text, 300)}` : r.reason ? ` (${row(r.reason, 120)})` : ''}`).join('\n') });
@@ -103,8 +124,8 @@ export function materialText(d, max = MAX_MATERIALS) {
     }
     if (out.length + h.length > max) { // trim this block, only list the remaining floors
       const rest = max - out.length - 200;
-      if (rest > 1500) out += h.slice(0, rest) + t('prompt.chronicler.trimmed'); else omitted++;
-      if (rest <= 1500 || out.length > max - 400) { omitted += d.floors.length - d.floors.indexOf(p) - 1; break; }
+      if (rest > 1500) out += h.slice(0, rest) + t('prompt.chronicler.trimmed'); else { omitted++; leave(p); }
+      if (rest <= 1500 || out.length > max - 400) { const others = d.floors.slice(d.floors.indexOf(p) + 1); omitted += others.length; others.forEach(leave); break; }
       continue;
     }
     out += h;
@@ -128,7 +149,7 @@ const INTRO = (u, { how, date, t: time0, finishing }) => t('prompt.chronicler.in
 const scheduler = newScheduler({
   TASKS, floor: FLOOR, file: 'chronicler-plan.json', kind: 'chronicler',
   skill: () => { throw new Error('Kronikár nemá SKILL.md, podklady pripraví chronicler-night.js'); },
-  text: () => materialText(materials || { date: '?', floors: [], unresolved: [] }),
+  text: () => { const tx = materialText(materials || { date: '?', floors: [], unresolved: [] }); leftover = materials?.leftover || null; return tx; },
   gate: async (u, { t: tt }) => {
     const d = await prepare(day(scheduler.dueSlot(u, tt)));
     if (!d.floors.length) return { startNow: false, reason: t('server.chronicler.noneActivity') };
@@ -136,7 +157,7 @@ const scheduler = newScheduler({
   },
   message: (u, reply) => row(reply, 600),
   model: MODEL, effort: 'medium', intro: INTRO,
-  afterRun: () => { materials = null; notify(); },
+  afterRun: (u, { ok } = {}) => { if (ok && leftover) saveCarry(leftover); leftover = null; materials = null; notify(); }, // a failed run keeps the old carry-over
 });
 
 export async function start(u = TASK) {

@@ -14,12 +14,14 @@ import { runningInBackground, threadNumber, agentIndex, card, CONV_STORE, loadCo
 import './lightbox.js';
 import { attachVisuals, visualBlock, park } from './visual.js'; // ```visual and ```video as a window in the message
 import { stepPath, initFile, clickFile, markFiles } from './file-view.js'; // file preview: links to paths, panel next to the chat
-import { initEditor, setEditor, editorText, textField, clearEditor } from './editor.js';
+import { initEditor, setEditor, editorText, textField, clearEditor, refitEditor } from './editor.js';
+import { openQuickReplies } from './quick-replies.js';
 import { ico, agentIcon } from './icons.js';
 import { openUsage } from './usage-window.js'; // Usage limit window: which session used how much (click on the limits ring)
 import { fileIcon } from './file-type.js'; // attachment icon by extension
 import { dispatchCardHtml, dispatchCardClick, dispatchCardClose, isDispatch, loadReady, openDispatch, readyCount } from './dispatch.js'; // Dispatch: task card in the chat and the Ready panel
 import { M } from './modules.js';
+import { demoChatAction, demoChatSend, demoChatAnswer } from './demo-chat.js'; // demo conversation (Workroom promo, only in the demo)
 import { brainSectionsHtml } from './brain.js'; // Brain detail: Today in the brain and Orphaned notes
 
 const CONV = { delegChoice: new Map(), alert: null, alertMode: null, rename: null, renameText: '', upMe: null, selectMode: false, selected: new Set(), confirm: null, choice: new Map(), where: new Map(), open: null, recipient: 'lead', tab: 'conv', draw: '', openSteps: new Set(), edit: new Map(), appText: new Map(), questions: new Map(), reason: new Set(), mic: 'none', micStart: 0, rec: null, allOld: false, childrenOpen: new Set(), pasted: true, scrollTop: 0, renderT: null, last: '', image: [], attachment: [], imagePreparing: 0, draft: null };
@@ -367,7 +369,12 @@ async function saveEdit() {
 function messagesWithPlan(v, sp, P) {
   let li = -1; for (let i = sp.length - 1; i >= 0; i--) if (sp[i]?.type === 'todo') { li = i; break; }
   const paste = li >= 0 && !sp.slice(li + 1).some((s) => s?.type === 'user') && (RUNNING.includes(v.status) || sp[li].items.some((p) => p.s !== 'done')); // a plan from an older turn is not
-  return sp.map((s, i) => (paste && i === li ? '' : message(v, s, P))).join('') + (paste ? message(v, sp[li], P).replace('class="convTodo"', 'class="convTodo paste"') : '');
+  return sp.map((s, i) => (paste && i === li ? '' : message(v, s, P))).join('') + (paste ? message(v, sp[li], P).replace('class="convTodo"', 'class="convTodo paste"') : '') + quickRepliesHtml(v, sp);
+}
+// Quick replies (quick_replies, 2026-12-01): small buttons under the last message of a finished turn; gone once the user sends anything (quick-replies.js)
+function quickRepliesHtml(v, sp) {
+  const s = openQuickReplies(v, sp, RUNNING); if (!s) return '';
+  return `<div class="convReplies">${s.replies.map((r, j) => `<button type="button" class="btn ${j ? 'no' : 'ok'}" data-reply="${esc(s.id)}" data-j="${j}" title="${esc(r.text)}">${esc(r.label)}</button>`).join('')}</div>`;
 }
 // v19: summary of a turn's steps in one line: "Wrote `file`", "Wrote 2 files, ran `npm test`" (by tool, max. 3 groups)
 // [verb key, thing key, mode]; the texts are in i18n (app.konv.sl.*, app.konv.vec.*)
@@ -536,6 +543,8 @@ function autoTitleHtml(sp) {
   if (!s || s.status !== 'auto' || sp.slice(i + 1).some((x) => x?.type === 'user')) return '';
   return `<span class="convTitleAuto">${T('app.conv.titleAgent')}<button data-title="${esc(s.id)}" data-r="restore" title="${T('app.conv.restoreOriginal')} ${esc(s.original || '')}">${T('app.conv.restore')}</button><button data-title="${esc(s.id)}" data-r="edit">${T('app.conv.edit')}</button><button data-title="${esc(s.id)}" data-r="ok" title="${T('app.conv.keep')}">✓</button></span>`;
 }
+// Card textarea (run_in_new_session, Claude app): rows count only \n, so a long paragraph stayed in 4 rows; the field grows with the text (cap 260 px, then it scrolls)
+function fitCard(el) { if (!el.offsetParent) return; el.style.height = 'auto'; el.style.height = Math.min(260, el.scrollHeight + 2) + 'px'; }
 function threadHtml(n, P, v) {
   const a = agentFor(P, v.agent), parent = v.parent ? CONV_STORE.conv.get(v.parent) : null, sp = CONV_STORE.messages.get(v.id);
   const kp = Math.round((v.context || 0) * 100);
@@ -576,7 +585,8 @@ function openWindow(id) {
 // come from the server (floor / "agents" in world.json / Opus 5.5 · medium). A change applies to the open conversation (or to a new one
 // on this floor until you send it) and is sent with the next message, the server remembers it for the conversation. The selection is outside
 // the re-rendered part and the HTML changes only on change, so an open menu does not close during a stream.
-const DESCRIPTION_MODEL = { 'claude-opus-5-5': T('app.conv.pmOpus'), 'claude-sonnet-5-5': T('app.conv.pmSonnet'), 'claude-haiku-5-5': T('app.conv.pmHaiku'), 'claude-fable-5-1': T('app.conv.pmFable') }; // T() at top level is safe: i18n.js loads the dictionary with top-level await
+const DESCRIPTION_MODEL = { opus: T('app.conv.pmOpus'), sonnet: T('app.conv.pmSonnet'), haiku: T('app.conv.pmHaiku'), fable: T('app.conv.pmFable') }; // by family: the model list comes from the server (Agent SDK), the version changes
+const modelFamily = (id) => Object.keys(DESCRIPTION_MODEL).find((f) => new RegExp(`(?:^|-)${f}(?:-|$)`).test(String(id || ''))) || ''; // T() at top level is safe: i18n.js loads the dictionary with top-level await
 const DESCRIPTION_EFFORT = { low: T('app.conv.peLow'), medium: T('app.conv.pmNormal'), high: T('app.conv.peHigh'), xhigh: T('app.conv.peXhigh'), max: T('app.conv.peMax') };
 const keyChoices = (pid, v) => (v && !v.parent ? v.id : 'n:' + pid);
 export function modelName(id, models) {
@@ -606,7 +616,7 @@ function drawChoice(pid, v) {
   const where = pp && pp.includes(CONV.where.get(pid)) ? CONV.where.get(pid) : '', root = (info.path || '').split('/').pop() || T('app.conv.floor');
   const r = info.modes ? info.modes.find((x) => x.id === a.mode) || info.modes[0] : null; // permission mode (2026-11-10)
   const btn = `<span class="t">${[modelName(a.model, info.models), a.effort, a.ultracode && 'ultra code', r && (MODE_SHORT[r.id] || r.name.toLowerCase()), where && where.split('/').pop()].filter(Boolean).map(esc).join(' · ')}</span><i>▾</i>`;
-  const menu = `<div class="sk">Model</div>` + info.models.map((m) => po('model', m.id, m.name, DESCRIPTION_MODEL[m.id] || '', m.id === a.model)).join('')
+  const menu = `<div class="sk">Model</div>` + info.models.map((m) => po('model', m.id, m.name, DESCRIPTION_MODEL[modelFamily(m.id)] || '', m.id === a.model)).join('')
     + `<div class="sk">Effort</div>` + info.efforts.map((e) => po('effort', e, e, DESCRIPTION_EFFORT[e] || '', e === a.effort)).join('')
     + `<div class="po auto short ${a.ultracode ? 'on' : ''}" data-ultra="1"><b>${a.ultracode ? ico('quadrantOk') : ico('quadrant')} Ultra Code</b><span>${T('app.conv.ultraDescription')}</span></div>`
     + (r ? `<div class="sk">${T('app.conv.modePermissions')}</div>` + info.modes.map((x) => po('mode', x.id, x.name, x.description, x.id === a.mode)).join('') : '')
@@ -631,10 +641,19 @@ function drawRecipient(P, v) {
 }
 const CHOICES_UI = ['agChoiceUi', 'plusUi', 'recipientUi'];
 function closeChoice() { for (const id of CHOICES_UI) $(id)?.classList.remove('on'); }
+// The menu must stay inside the composer: it is shifted left when it would overflow the panel (an overflowing menu let the browser scroll the
+// panel with overflow:hidden sideways, which shifted and clipped the whole chat). The selected item is scrolled inside the menu only (not scrollIntoView, which scrolls every ancestor).
+function placeMenu(el) {
+  const m = el.querySelector('.selectMenu'), lim = $('agEnter')?.getBoundingClientRect(); if (!m || !lim) return;
+  m.style.left = ''; m.style.maxWidth = Math.max(160, lim.width) + 'px';
+  const b = m.getBoundingClientRect(), shift = Math.min(0, lim.right - b.right), over = lim.left - (b.left + shift);
+  m.style.left = (shift + Math.max(0, over)) + 'px';
+  const on = m.querySelector('.po.on'); if (on && on.offsetTop + on.offsetHeight > m.clientHeight) m.scrollTop = on.offsetTop - m.clientHeight / 2;
+}
 function initChoice() {
   for (const ui of CHOICES_UI) {
     $(ui.replace('Ui', 'Btn')).onmousedown = (e) => e.preventDefault(); // focus stays in the message field
-    $(ui.replace('Ui', 'Btn')).onclick = (e) => { e.stopPropagation(); if (e.currentTarget.classList.contains('fixed')) return; const el = $(ui), was = el.classList.contains('on'); closeChoice(); el.classList.toggle('on', !was); el.querySelector('.po.on')?.scrollIntoView({ block: 'nearest' }); };
+    $(ui.replace('Ui', 'Btn')).onclick = (e) => { e.stopPropagation(); if (e.currentTarget.classList.contains('fixed')) return; const el = $(ui), was = el.classList.contains('on'); closeChoice(); el.classList.toggle('on', !was); if (!was) placeMenu(el); };
   }
   $('plusMenu').onclick = () => closeChoice();
   $('recipientMenu').onclick = (e) => {
@@ -896,7 +915,7 @@ function initMessage() {
     if (d.potvrdzrus) { CONV.confirm = null; if (!CONV.selectMode) CONV.selected.clear(); return renderConv(true); }
     if (d.vyberzrus) { CONV.selectMode = false; CONV.selected.clear(); CONV.confirm = null; return renderConv(true); }
   });
-  $('content').addEventListener('input', (e) => { if (e.target.dataset?.upjat && CONV.upMe) { CONV.upMe.text = e.target.value; heightEdits(e.target); } else if (e.target.classList?.contains('convRename')) CONV.renameText = e.target.value; else if (e.target.dataset?.appkat) CONV.appText.set(e.target.dataset.appkat, e.target.value); else if (e.target.dataset?.otzi) questionWrite(e.target); });
+  $('content').addEventListener('input', (e) => { if (e.target.dataset?.upjat && CONV.upMe) { CONV.upMe.text = e.target.value; heightEdits(e.target); } else if (e.target.classList?.contains('convRename')) CONV.renameText = e.target.value; else if (e.target.dataset?.appkat) { CONV.appText.set(e.target.dataset.appkat, e.target.value); fitCard(e.target); } else if (e.target.dataset?.otzi) questionWrite(e.target); });
   $('content').addEventListener('keydown', (e) => {
     if (e.target.dataset?.upjat) { // editing a sent message: Esc cancels, ⌘↵ saves and sends, Enter = new line
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelEdit(); }
@@ -941,6 +960,7 @@ export function renderConv(force = false) {
   const P = chatP(); if (!P) return;
   const n = P.dk ? P.def.n : active.n, pid = P.def.id;
   $('panel').classList.add('convMode'); $('agEnter').classList.add('on');
+  if ($('agText').value || $('agEditor').children.length > 1) refitEditor(); // the draft was loaded while the panel was hidden
   const info = CONV_STORE.floors.get(pid);
   if (!info || (!info.when && !info.loading)) loadFloor(pid, true);
   const v0 = CONV.open != null ? find(pid, CONV.open) : null, v = v0 && (!v0.floor || v0.floor === pid) ? v0 : null; // a conversation from another floor (e.g. after clicking through from a floor to the Home building) does not open here
@@ -965,6 +985,7 @@ export function renderConv(force = false) {
   o.innerHTML = v ? threadHtml(n, P, v) : listHtml(n, P);
   if (P.dk && !v) M.home?.attachChatHead(o); // Home building: back, ↻ and tabs Overview · Chat · Agents (home.js)
   attachVisuals(o);
+  o.querySelectorAll('textarea[data-appkat]').forEach(fitCard);
   const ta = CONV.upMe && o.querySelector('.meEdit');
   if (ta) {
     heightEdits(ta);
@@ -1028,7 +1049,7 @@ async function action(e) {
   if (!chatP()) return;
   if (!$('panel').classList.contains('convMode')) return;
   if (e.target.closest('.convRename')) return;
-  const t = e.target.closest('[data-dk],[data-disppr],[data-menu],[data-pick],[data-vyberrezim],[data-nadmenu],[data-children],[data-ulozmeno],[data-who],[data-staretog],[data-copy],[data-kopja],[data-upja],[data-upjazrus],[data-upjaok],[data-again],[data-v],[data-create],[data-begin],[data-back],[data-steps],[data-sch],[data-nab],[data-edit],[data-memory],[data-question],[data-otzok],[data-title],[data-app],[data-novas],[data-dn],[data-dnv],[data-ds],[data-dsz],[data-st],[data-term],[data-start],[data-stop],[data-compact],[data-old],[data-window],[data-focus],[data-file],[data-example]');
+  const t = e.target.closest('[data-dk],[data-disppr],[data-menu],[data-pick],[data-vyberrezim],[data-nadmenu],[data-children],[data-ulozmeno],[data-who],[data-staretog],[data-copy],[data-kopja],[data-upja],[data-upjazrus],[data-upjaok],[data-again],[data-v],[data-create],[data-begin],[data-back],[data-steps],[data-sch],[data-nab],[data-edit],[data-memory],[data-question],[data-otzok],[data-title],[data-app],[data-novas],[data-dn],[data-dnv],[data-ds],[data-dsz],[data-st],[data-term],[data-start],[data-stop],[data-compact],[data-old],[data-window],[data-focus],[data-file],[data-example],[data-reply]');
   if ((!t || !t.dataset.dk) && dispatchCardClose()) renderConv(true); // a click outside closes an open .vyber on the Dispatcher task card
   if (!t || e.button !== 0) return;
   const P = chatP(), d = t.dataset;
@@ -1069,6 +1090,7 @@ async function action(e) {
   }
   if (d.compact) { t.disabled = true; try { await apiSend({ id: d.compact, text: '/compact' }); } catch (err) { t.disabled = false; toastK(err.message); } return; }
   if (d.stop) { try { await apiStop(d.stop); toastK(T('app.conv.stopping')); } catch (err) { toastK(err.message); } return; }
+  if ((d.sch || d.nab || d.ds) && demoChatAction(d, CONV.open)) return; // demo conversation (demo-chat.js): the cards continue the script, no server
   if (d.sch) {
     if ((d.r === 'reason' || (d.r === 'reject' && findMessage(d.sch)?.plan)) && !CONV.reason.has(d.sch)) { CONV.reason.add(d.sch); renderConv(true); setTimeout(() => $('content').querySelector(`[data-reason="${CSS.escape(d.sch)}"]`)?.focus(), 0); return; } // wave 2: Deny = immediately, a reason only via "with a reason…" (a plan without text makes no sense)
     const reason = $('content').querySelector(`[data-reason="${CSS.escape(d.sch)}"]`)?.value || '';
@@ -1080,6 +1102,16 @@ async function action(e) {
   if (d.nab) {
     const kl = `${d.nab}:${d.k}`, md = CONV.edit.get(kl); t.disabled = true;
     try { await card({ id: d.nab, who: d.k, yes: d.r === '1', md }); CONV.edit.delete(kl); } catch (err) { toastK(err.message); }
+    return;
+  }
+  if (d.reply) { // quick reply: sent like a message from the field, the draft (text, images, files) stays in the field
+    const r = findMessage(d.reply)?.replies?.[+d.j]; if (!r || !CONV.open) return;
+    const keep = { text: editorText(), image: CONV.image, attachment: CONV.attachment };
+    CONV.image = []; CONV.attachment = []; setEditor(r.text);
+    $('content').querySelectorAll('[data-reply]').forEach((b) => { b.disabled = true; });
+    try { await send(); } finally {
+      if (keep.text.trim() || keep.image.length || keep.attachment.length) { setEditor(keep.text); CONV.image = [...keep.image, ...CONV.image]; CONV.attachment = [...keep.attachment, ...CONV.attachment]; height(); drawImage(); }
+    }
     return;
   }
   if (d.app) { // open in the Claude app / No / again
@@ -1153,6 +1185,7 @@ function questionWrite(el) { // custom answer: for a single-choice question it c
 async function questionSubmit(s, t, skip = false) {
   const answers = questionReplies(s);
   if (!skip && answers.some((o) => !o)) return toastK(T('app.conv.answerAll'));
+  if (demoChatAnswer(s, answers, skip)) { CONV.questions.delete(s.id); return; } // demo City & Teams: the interview continues without a server
   if (t) t.disabled = true;
   try { await card({ id: s.id, yes: !skip, answers }); CONV.questions.delete(s.id); } catch (err) { if (t) t.disabled = false; toastK(err.message); }
 }
@@ -1179,8 +1212,8 @@ export async function send(immediately = false) {
     // warning about an expensive continuation (server 428): "Send anyway" = deliberately, "New conversation" = a new one that refers to this one
     const cut = CONV.alertMode, u = CONV.alert?.u; CONV.alertMode = null; CONV.alert = null; alertTopbar();
     if (cut === 'deliberate' && body.id) body.deliberate = true;
-    if (cut === 'create' && body.id && u) { delete body.id; Object.assign(body, { floor: pid, agent: v.agent, title: text, text: `${T('app.conv.continuing', { title: u.title, sid: u.sid })}\n\n${text}` }); }
-    const k = await apiSend(body);
+    if (cut === 'create' && body.id && u) { delete body.id; Object.assign(body, { floor: pid, agent: v.agent, title: text, titleTemp: true, text: `${T('app.conv.continuing', { title: u.title, sid: u.sid })}\n\n${text}` }); }
+    const k = demoChatSend(body) || await apiSend(body); // demo City & Teams (?teams): a scripted conversation, no server
     if (!body.id) CONV.choice.delete('n:' + pid); // a new conversation carries its choice itself, the next new one starts from the floor default
     else CONV.choice.delete(body.id); // the server remembers the choice for the conversation (after plan approval it switches Plan first → Ask)
     saveChoices();
@@ -1292,7 +1325,7 @@ export function inCodeCursor(el) {
 }
 // Tab in a code block = tab character (otherwise the focus would leave the field)
 export function tabInCode(el) { entry(el, '\t'); }
-export function height() { const el = $('agText'), max = /^\s*```/m.test(el.value) ? 320 : 140; el.style.maxHeight = max + 'px'; el.style.height = 'auto'; if (el.value) el.style.height = Math.min(max, el.scrollHeight) + 'px'; } // empty field = one line (scrollHeight would count the wrapped placeholder)
+export function height() { const el = $('agText'); if (!el.offsetParent) { el.style.height = ''; return; } /* hidden panel: scrollHeight is 0, the field would stay at ~half a line; renderConv() measures it again after showing */ const max = /^\s*```/m.test(el.value) ? 320 : 140; el.style.maxHeight = max + 'px'; el.style.height = 'auto'; if (el.value) el.style.height = Math.min(max, el.scrollHeight) + 'px'; } // empty field = one line (scrollHeight would count the wrapped placeholder)
 
 // ---------- dictation: MediaRecorder → /api/transcript (local Whisper) ----------
 export const MIC_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';

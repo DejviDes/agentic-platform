@@ -65,8 +65,62 @@ final class Store: ObservableObject {
     private var hoverTask: Task<Void, Never>?
 
     // notchAllowed = hover panel works; autoAllowed = the notch may also pop up by itself and show the compact strip (not in Quiet)
-    var notchAllowed: Bool { paired && connected && (notchAlways || !cityVisible) && !privateMode }
+    var notchAllowed: Bool { notchOn && paired && connected && (notchAlways || !cityVisible) && !privateMode }
     var autoAllowed: Bool { notchAllowed && !quietManual }
+
+    // What shows the City on the Mac (menu › Settings › Show): the notch, the house in the bottom-right corner (House.swift) or both
+    enum Display: String { case notch, house, both }
+    @Published var display = Display(rawValue: UserDefaults.standard.string(forKey: "display") ?? "") ?? .notch {
+        didSet { UserDefaults.standard.set(display.rawValue, forKey: "display") }
+    }
+    @Published var houseClosed = UserDefaults.standard.bool(forKey: "houseClosed") { didSet { UserDefaults.standard.set(houseClosed, forKey: "houseClosed") } }
+    @Published var houseMini = UserDefaults.standard.bool(forKey: "houseMini") { didSet { UserDefaults.standard.set(houseMini, forKey: "houseMini") } }
+    @Published var houseBubble: Item?   // a new card or "done" popped up above the house
+    @Published var houseOver = false    // overview card above the house (hover or click)
+    @Published var houseHover = false
+    private var houseBubbleTask: Task<Void, Never>?
+    private var houseHoverTask: Task<Void, Never>?
+    var notchOn: Bool { display != .house }
+    var houseOn: Bool { display != .notch }
+    // the house stays on screen even with the City open (it is small); hidden only while sharing the screen
+    var houseVisible: Bool { houseOn && !houseClosed && paired && !sharingOn }
+    // bubbles pop up by themselves only when the City is not on screen (it shows the same cards), like the notch
+    var houseAuto: Bool { houseVisible && !houseMini && !quietManual && !focusOn && (notchAlways || !cityVisible) }
+    // what the bubble above the house shows: its own pop-up, or the same message the notch shows right now
+    var houseCard: Item? { houseVisible && !houseMini ? houseBubble ?? (notchOn ? openItem : nil) : nil }
+    var houseState: HouseState {
+        if !waiting.isEmpty { return .waiting }
+        if houseCard?.kind == .done { return .done }
+        return runningCount > 0 ? .working : .idle
+    }
+
+    func showHouse() {
+        if display == .notch { display = .both }
+        houseClosed = false; houseMini = false
+    }
+    func closeHouse() { houseOver = false; houseBubble = nil; houseHover = false; houseClosed = true }
+
+    // hover over the house or its card: after a short hold the overview opens (unless a card bubble is up), leaving closes it
+    func setHouseHover(_ h: Bool) {
+        houseHoverTask?.cancel()
+        if h {
+            houseHover = true; houseBubbleTask?.cancel()
+            guard !houseOver else { return }
+            houseHoverTask = Task {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if Task.isCancelled { return }
+                if houseCard == nil || houseCard?.kind == .done { houseBubble = nil; houseOver = true }
+            }
+        } else {
+            houseHoverTask = Task {
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                if Task.isCancelled { return }
+                houseHover = false
+                if NotchController.shared.typing { return }   // half-written reply stays
+                houseOver = false; houseBubble = nil
+            }
+        }
+    }
 
     var mode: NotchMode {
         guard notchAllowed else { return .idle }
@@ -242,6 +296,7 @@ final class Store: ObservableObject {
         for it in out { seen.insert(it.id) }
         items = out + done
         if let o = openItem, o.kind != .done, !out.contains(where: { $0.id == o.id }) { openItem = nil }
+        if let o = houseBubble, o.kind != .done, !out.contains(where: { $0.id == o.id }) { houseBubble = nil }
         if announce, let first = fresh.first { show(first, for: 9) }
     }
 
@@ -310,6 +365,15 @@ final class Store: ObservableObject {
     // MARK: notch timing
 
     func show(_ it: Item, for seconds: Double) {
+        if houseAuto, !houseOver {
+            houseBubble = it
+            houseBubbleTask?.cancel()
+            houseBubbleTask = Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+                if Task.isCancelled || houseHover { return }
+                houseBubble = nil
+            }
+        }
         guard autoAllowed else { return }
         openItem = it
         scheduleCollapse(seconds)
@@ -402,6 +466,7 @@ final class Store: ObservableObject {
                 default: return
                 }
                 items.removeAll { $0.id == it.id }
+                if houseBubble?.id == it.id { houseBubble = nil }
                 if case .no = d { if openItem?.id == it.id { openItem = nil } }
                 else if case .reply = d { flash(L("Sent", "Odoslané")) } else { flash(it.kind == .restart ? L("Restarting", "Reštartuje sa") : L("Approved", "Schválené")) }
                 if openItem?.id == it.id { openItem = nil }

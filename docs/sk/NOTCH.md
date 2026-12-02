@@ -33,7 +33,8 @@ Kľúč zariadenia vzniká v Secure Enclave a Mac nikdy neopustí, server má ib
 ## Používanie
 
 - Pás okolo notchu ukazuje, koľko kariet čaká a koľko agentov beží. Prejdi myšou nad notch a otvorí sa prehľad, klikom na kartu rozhodneš.
-- Predvolene je notch ticho, kým máš Mesto na obrazovke; zmeníš to v menu prepínačom **Notch aj pri otvorenom Meste**.
+- Predvolene je notch ticho, kým máš Mesto na obrazovke; zmeníš to v menu prepínačom **Vyskakovať aj pri otvorenom Meste**.
+- **Domček namiesto notchu:** menu › Nastavenia › **Zobraziť: Notch / Domček / Oboje**. Domček sedí vpravo dole (aj na Macu bez notchu a na externom monitore): keď agenti pracujú, svietia mu okná, keď na teba čaká karta, stmavne a otvorí dvere, a keď konverzácia dobehne, poskočí. Nové karty vyskočia v bubline nad ním, prejdením myšou alebo klikom otvoríš prehľad. Pri prejdení myšou sa ukážu dve tlačidlá: zbaliť (bodka pri okraji) a zavrieť. Zavretý domček vrátiš z menu alebo z Mesta: Nastavenia › Mac › **Ukázať domček** (odkaz `agentic-notch://house`).
 - **Ticho na 1 h** ho stíši. Pri zapnutom Focuse (na zistenie treba Úplný prístup k disku) alebo pri zdieľaní obrazovky v Zoome menu ukazuje iba počty.
 - **Otvoriť v Meste** prenesie Mesto dopredu priamo na tú konverzáciu.
 - Texty sa riadia jazykom Mesta (Nastavenia › Vzhľad › Language / Jazyk).

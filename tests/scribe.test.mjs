@@ -71,7 +71,25 @@ const d = collectMaterials('2026-11-25', {
 });
 assert.deepEqual(d.floors.map((p) => p.id), ['p']);
 const tx = materialText(d);
-assert.ok(tx.length <= 60000 && tx.includes('abc1234 commit') && tx.includes('ZAMIETNUTÉ'));
+assert.ok(tx.length <= 150000 && tx.includes('abc1234 commit') && tx.includes('ZAMIETNUTÉ'));
+
+// Chronicler: a floor that does not fit is left over and comes first the next night with its own date; older than 3 days drops
+const P2 = { id: 'q', n: 'Druhý', path: '/tmp' }, T26 = new Date('2026-11-26T12:00:00').getTime();
+const two = (when) => ({
+  turnsWindow: (from, po) => [
+    { conv: 'k1', floor: 'p', agent: 'lead', title: 'A', turns: Array.from({ length: 40 }, () => ({ when, user: long, assistant: long })) },
+    { conv: 'k4', floor: 'q', agent: 'lead', title: 'D', turns: [{ when, user: 'a', assistant: 'b' }] },
+  ].filter((x) => x.turns[0].when >= from && x.turns[0].when < po),
+  findFloor: (id) => (id === 'p' ? P1 : P2), noteTarget: () => c, recordsFrom: () => [], unresolved: () => [], commits: () => [],
+});
+const z25 = two(T25), d25 = collectMaterials('2026-11-25', { ...z25, carry: [] });
+materialText(d25, 20000);
+assert.deepEqual(d25.leftover, [{ date: '2026-11-25', id: 'q' }]);
+const z = { ...two(T25), turnsWindow: (from, po) => [...two(T25).turnsWindow(from, po), ...two(T26).turnsWindow(from, po)] };
+const d26 = collectMaterials('2026-11-26', { ...z, carry: d25.leftover });
+assert.deepEqual(d26.floors.map((p) => `${p.day} ${p.id}`), ['2026-11-25 q', '2026-11-26 p', '2026-11-26 q']);
+assert.match(materialText(d26), /Presunuté z 2026-11-25/);
+assert.equal(collectMaterials('2026-11-30', { ...z, carry: d25.leftover }).floors.length, 0);
 assert.match(replyText([{ question: 'Q?', context: 'k', reply: 'nie', file: '/tmp/a.md' }], '2026-11-25'), /Odpoveď: nie/);
 
 // guard: an agent must not call the question answer, the Chronicler or the Scribe via the API

@@ -2,6 +2,15 @@
 
 Every release has its own version (a `vX.Y.Z` tag in the repository). Update with `npm run update`, which downloads only the changes and shows you what is new. Y goes up with new features, Z with fixes.
 
+## 0.4.0 (2026-12-02)
+
+- The README has a short video showing Agentic Platform in action.
+- Agents can show quick reply buttons under their message when they wait for you to do something outside the chat; one click sends the answer.
+- Waiting cards (approvals, questions, hiring) survive a server restart, and Settings has a Restart server button.
+- The model list comes from your Claude Code installation, so new models appear without an update.
+- Agentic Notch can show a small house in the corner of the screen instead of the notch, or both.
+- Demo mode shows the Workroom chat and teams the way they work in real use.
+
 ## 0.3.4 (2026-11-30)
 
 - New screenshots and animations in the README showing the current look.

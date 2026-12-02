@@ -41,6 +41,7 @@ export function guessLanguage(t) {
 // ---------- elements ----------
 function heightEl(el) {
   if (el.id === 'agText') return ED.o?.height();
+  if (!el.offsetParent) return; // hidden (display:none): scrollHeight is 0
   el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px';
 }
 function newBlock(code, language) {
@@ -115,6 +116,7 @@ export function setEditor(md) {
   }
   heightEl(el); allHeight();
 }
+export const refitEditor = () => { const a = $('agText'); if (a) heightEl(a); allHeight(); };
 export const clearEditor = () => setEditor('');
 // where to put dictated text: the last text field where the cursor was (otherwise #agText)
 export const textField = () => (ED.last?.isConnected ? ED.last : $('agText'));

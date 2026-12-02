@@ -28,7 +28,7 @@ export const isReal = () => SOURCE.mode === 'isReal';
 const nById = new Map();
 export function floorCount(pid) {
   if (!nById.size) for (const b of BUILDINGS) for (const p of b.floors) if (p.id) nById.set(p.id, p.n);
-  return nById.get(pid);
+  return nById.get(pid) ?? (!isReal() && WORLD.floors.has(pid) ? pid : undefined); // demo: a floor without a server id is its own name (demo-chat.js)
 }
 export const floorId = (n) => WORLD.floors.get(n)?.def.id;
 export function agentIndex(P, slug) { if (slug === 'lead') return 0; const i = P.agents.findIndex((a) => a.k === slug); return i < 0 ? null : i; }
@@ -169,6 +169,7 @@ function applyTeam(pid, team) {
 
 // conversation state → character and task (Tasks in the panel, cards above the towers, papers on the floor)
 const RUNNING = ['running', 'pending'];
+export const projectConv = (k, old) => project(k, old); // demo City & Teams (demo-chat.js): figures follow the demo conversations
 function project(k, old) {
   const n = floorCount(k.floor), P = n && WORLD.floors.get(n); if (!P) return;
   const assistant = agentIndex(P, k.agent) ?? (k.parent ? null : 0);

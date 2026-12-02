@@ -33,7 +33,8 @@ The device key is created in the Secure Enclave and never leaves the Mac; the se
 ## Use
 
 - The strip around the notch shows how many cards wait and how many agents run. Hover over the notch to open the overview, click a card to decide.
-- By default the notch stays quiet while the city is on screen; turn on **Notch also while the City is open** in the menu to change that.
+- By default the notch stays quiet while the city is on screen; turn on **Pop up also while the City is open** in the menu to change that.
+- **House instead of the notch:** menu › Settings › **Show: Notch / House / Both**. The house sits in the bottom-right corner (also on Macs without a notch and on an external display): its windows light up while agents run, it turns dark and opens its door when a card waits for you, and it hops when a conversation finishes. New cards pop up in a bubble above it; hover or click opens the overview. Hover shows two small buttons: minimise (a dot at the edge) and close. A closed house comes back from the menu or from the city: Settings › Mac › **Show the house** (the link `agentic-notch://house`).
 - **Quiet for 1 h** silences it. With Focus on (needs Full Disk Access to detect) or while sharing your screen in Zoom, the menu shows only counts.
 - **Open in the City** brings the city to the front at that conversation.
 - The texts follow the city language (Settings › Appearance › Language / Jazyk).

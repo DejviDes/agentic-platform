@@ -14,7 +14,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MODELS } from './agents.js';
+import { latestModel } from './agents.js';
 import { t } from './i18n.js';
 import { loadSetting } from './build-world.js';
 import { chroniclerPaths, canWrite as canWriteChronicler } from './chronicler-night.js';
@@ -35,7 +35,7 @@ const tilde = (p) => (p.startsWith(HOME) ? '~' + p.slice(HOME.length) : p);
 const FLOOR = {
   'control-center/dispatch': {
     n: 'Dispečing', building: 'Riadiaca centrála', path: CITY, lead: { name: 'Dispečer', emoji: '📋' }, proposalTitle: true, dispatch: true,
-    preset: { model: (MODELS.filter((m) => /opus/.test(m.id)).at(-1) || {}).id }, // the Dispatcher runs on Opus (the newest from MODELS), it can be switched in the chat like elsewhere
+    preset: { get model() { return latestModel('opus'); } }, // the Dispatcher runs on Opus (the newest from the list, models.js), it can be switched in the chat like elsewhere
     get description() { return t('prompt.vp.dispatchDescription'); }, // getter: the language is set only after world.json is loaded
     // the server appends the list of floors and teams and prepared tasks after this text on every turn (agents.js promptPre, dispatch.js dispatcherContext)
     prompt: (who) => t('prompt.vp.dispatcher', { Kto: who.replace(/^./, (c) => c.toUpperCase()) }),
@@ -47,7 +47,7 @@ const FLOOR = {
   // writes only to the floors' note targets from the inputs (writeOnly = canWrite), sends unclear things via the confirm_question tool.
   'control-center/chronicler': {
     n: 'Kronikár', building: 'Riadiaca centrála', path: brain, lead: { name: 'Kronikár', emoji: '📜' }, chronicler: true,
-    preset: { model: (MODELS.filter((m) => /sonnet/.test(m.id)).at(-1) || {}).id },
+    preset: { get model() { return latestModel('sonnet'); } },
     get description() { return t('prompt.vp.chroniclerDescription'); },
     paths: () => chroniclerPaths(brain()),
     prompt: (who) => t('prompt.vp.chronicler', { who }),

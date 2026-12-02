@@ -37,6 +37,7 @@ export default {
   "app.panel.hint.byWords": " · by keywords ",
   "app.panel.hint.example": "Try something like “generate 10 induction examples” or “run the tests for lesson 08”.",
   "app.panel.hint.splits": " (splits it across the team)",
+  "app.panel.hint.dispatch": "{n} tasks across teams, you approve the split",
   "app.panel.searchProject": "Search projects…",
   "app.panel.hot30": "show older (30 days)",
   "app.panel.hot7": "last 7 days only",

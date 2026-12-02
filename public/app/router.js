@@ -16,6 +16,8 @@ import { ico, agentIcon } from './icons.js';
 import { toastOpen } from './panel.js';
 import { t as tr } from './i18n.js';
 import { floorLabel } from './control-center.js';
+import { isReal } from './api.js';
+import { demoProposal, demoChatCreate } from './demo-chat.js';
 
 const R = { phase: 'none', text: '', options: [], sel: 0, reason: '', local: false, request: 0, mic: 'none', rec: null, q: '', course: 0, ago: 'none' };
 let toast = () => {};
@@ -46,9 +48,9 @@ const without = (t) => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').t
 function recipients() {
   const t = without(R.q).trim().split(/\s+/).filter(Boolean), o = [];
   for (const b of BUILDINGS) for (const p of b.floors) {
-    const P = WORLD.floors.get(p.n); if (!P?.def?.id) continue;
+    const P = WORLD.floors.get(p.n), id = P?.def?.id || (!isReal() && P ? p.n : null); if (!id) continue; // demo: floors without a server id use their name (demo-chat.js)
     // 2026-11-19: only floors (projects), always to the lead; a teammate is switched by the "to" label in the writing field before sending
-    if (t.every((x) => without(`${b.title} ${p.n} ${floorLabel(p.n)}`).includes(x))) o.push({ floor: P.def.id, agent: 'lead', n: p.n, building: b.title, color: b.color });
+    if (t.every((x) => without(`${b.title} ${p.n} ${floorLabel(p.n)}`).includes(x))) o.push({ floor: id, agent: 'lead', n: p.n, building: b.title, color: b.color });
   }
   return o;
 }
@@ -92,6 +94,13 @@ async function search() {
   const text = $('routerText').value.trim(); if (!text || R.phase === 'sends') return;
   const my = ++R.request; R.text = text; R.phase = 'searches'; draw();
   let d = null, local = false;
+  if (!isReal()) { // demo (2026-11-30): the proposal by keywords with alternatives (demo-chat.js), after a short search like the server
+    d = demoProposal(text); await new Promise((r) => setTimeout(r, 900));
+    if (my !== R.request) return;
+    if (!d) { toast(tr('app.router.unknown')); R.phase = 'none'; return draw(); }
+    Object.assign(R, { phase: 'proposed', sel: 0, reason: d.reason, local: false, options: [{ floor: d.floor, agent: d.agent }, ...d.alternatives] });
+    return draw();
+  }
   try {
     const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 30000);
     const r = await fetch('/api/router', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }), signal: ctrl.signal });
@@ -113,6 +122,10 @@ async function sendProposal() {
   const m = R.options[R.sel], n = m && floorCount(m.floor); if (!n || R.phase !== 'proposed') return;
   const text = $('routerText').value.trim() || R.text;
   R.phase = 'sends'; draw();
+  if (!isReal()) { // demo: a scripted conversation (demo-chat.js) that appears in the Workroom list as running
+    demoChatCreate({ n, agent: m.agent || 'lead', text }); $('routerText').value = ''; R.phase = 'none'; R.options = []; draw();
+    const p = description(m); return toast(tr('app.router.sent', { floor: p.floor, agent: p.agent }));
+  }
   try {
     const k = await send({ floor: m.floor || floorId(n), agent: m.agent || 'lead', text });
     $('routerText').value = ''; R.phase = 'none'; R.options = []; draw();

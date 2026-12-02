@@ -6,10 +6,10 @@
 
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import os from 'node:os';
-import { CLAUDE_BIN, MODELS, cleanEnv, who, loadTeam } from './agents.js';
+import { CLAUDE_BIN, latestModel, cleanEnv, who, loadTeam } from './agents.js';
 import { t } from './i18n.js';
 
-const MODEL = (MODELS.filter((m) => /haiku/.test(m.id)).at(-1) || {}).id || 'haiku';
+const MODEL = () => latestModel('haiku') || 'haiku'; // the newest Haiku from the list (models.js)
 const TIMEOUT = 20000;
 const tail = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
@@ -40,7 +40,7 @@ export async function proposeFloor(text, floors) {
     const q = query({
       prompt: tail(text, 4000),
       options: {
-        model: MODEL, cwd: os.tmpdir(), pathToClaudeCodeExecutable: CLAUDE_BIN, env: cleanEnv(), abortController: ac,
+        model: MODEL(), cwd: os.tmpdir(), pathToClaudeCodeExecutable: CLAUDE_BIN, env: cleanEnv(), abortController: ac,
         systemPrompt: systemPrompt(list), tools: [], allowedTools: [], mcpServers: {}, strictMcpConfig: true, settingSources: [],
         maxTurns: 1, permissionMode: 'default', persistSession: false, thinking: { type: 'disabled' },
         canUseTool: async () => ({ behavior: 'deny', message: t('server.router.withoutTools') }),

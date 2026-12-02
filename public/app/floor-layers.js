@@ -110,6 +110,7 @@ export function buildFloorLayers(n) {
   }
   function drawCards() {
     P.agents.forEach((a, i) => {
+      if (!cards[i]) return; // a new teammate before the floor is rebuilt (applyTeam, rebuildFloor) has no card yet
       const st = states[i], c = colorAg(i), dot = st.s === 'w' ? OK : st.s === 'c' ? c : '#cfccc3';
       const wfTxt = st.wf.length ? (st.wf.length === 1 ? st.wf[0] : _t('app.wf.inWorkflow', { n: st.wf.length })) : '';
       const txt = st.plan ? _t('app.floor.step', { h: st.plan.h + 1, n: st.plan.n }) : STATUS_AG[a.status] || wfTxt || (i === 0 ? _t('app.floor.lead') : _t('app.floor.free')); // the full step text is in the card's title

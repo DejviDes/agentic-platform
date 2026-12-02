@@ -22,6 +22,7 @@ import { ico } from './icons.js';
 import { M } from './modules.js';
 import { locale, t as tr, tn } from './i18n.js';
 import { floorLabel } from './control-center.js';
+import { demoChatOff, demoChatOpened, demoLimits, demoChatDecide, demoBusySeed, isBusy } from './demo-chat.js'; // demo conversation and usage (Workroom promo, only in the demo)
 import { everyRun, floorRuns, onWorkflows, workflowRowHtml, workflowDetailHtml, attachWorkflowCards, REPLAY, HISTORY, loadHistory, loadRunDetail, startReplay, historyRowHtml } from './workflows.js';
 
 const KEY = { mode: 'city-workroom', pack: 'city-workroom-pack', status: 'city-workroom-status19', conv: 'city-workroom-conv', map: 'city-workroom-without-map', today: 'city-workroom-without-today' };
@@ -74,7 +75,7 @@ function demoConv() {
   return out;
 }
 const demoRequest = (k) => { const r = k.status === 'pending' && WORLD.floors.get(k.n)?.agents[k.ai]?.request; return r ? { id: k.id, what: r[0], where: r[1] } : null; };
-const convs = () => (isReal() ? [...CONV_STORE.conv.values()] : demoConv());
+const convs = () => (isReal() ? [...CONV_STORE.conv.values()] : [...(isBusy() ? [] : demoConv()), ...[...CONV_STORE.conv.values()].filter((k) => k.demoChat)]); // demo: + conversations sent by the router (demo-chat.js); busy demo: only the seeded ones
 
 // ---------- list data (same rules as the Overview in panel.js: teammates' tasks only when waiting, leads with running tasks in Running) ----------
 function build() {
@@ -126,7 +127,7 @@ function row(k, D) {
   h += '</div><div class="pr-rc">';
   // project label in the building's color (as in Layers); ■ stop while running and ✓ handled for "your reply" (like the Overview in the city) show on hover
   const st = !running && k.changed ? `<div class="tm">${esc(when(k.changed))}</div>` : ''; // time of the last change instead of the floor label (the floor is under the title)
-  if (!k.demo) { // demo mode: no pin or stop (they talk to the server)
+  if (!k.demo && !k.demoChat) { // demo mode: no pin or stop (they talk to the server)
   h += `<div class="hov"><button class="stop pin ${k.pinned ? 'on' : ''}" data-pa="pin" data-id="${esc(k.id)}" title="${k.pinned ? tr('app.workroom.unpin') : tr('app.workroom.pin')}">${ico('pin')}</button>`;
   if (k.status === 'running') h += `<button class="stop" data-pa="stop" data-id="${esc(k.id)}" title="${tr('app.workroom.stop')}">${ico('stop')}</button>`;
   else if (k.status === 'reply') h += `<button class="stop select" data-pa="resolve" data-id="${esc(k.id)}" title="${tr('app.workroom.resolved_t')}">${tr('app.workroom.resolved')}</button>`;
@@ -140,7 +141,7 @@ function drawList(D) {
   if (D.pin.length) h += `<div class="pr-sec pin">${ico('pin')} ${tr('app.workroom.sec_pinned')}</div>` + D.pin.map((k) => row(k, D)).join('');
   if (D.pending.length) h += `<div class="pr-sec pending">${ico('pending')} ${tr('app.workroom.sec_pending')}</div>` + D.pending.map((k) => row(k, D)).join('');
   // Workflow runs (workflows.js, 2026-11-29): running ones in Running, finished ones (until closed) in their own section below
-  const wfs = isReal() ? everyRun().filter((r) => D.M.get(r.floor) && (!P.po || r.floor === P.po)) : [], wfLive = wfs.filter((r) => r.status === 'running'), wfOver = wfs.filter((r) => r.status !== 'running');
+  const wfs = isReal() || isBusy() ? everyRun().filter((r) => D.M.get(r.floor) && (!P.po || r.floor === P.po)) : [], wfLive = wfs.filter((r) => r.status === 'running'), wfOver = wfs.filter((r) => r.status !== 'running');
   const wfRow = (r) => { const I = D.M.get(r.floor); return workflowRowHtml(r, short(floorLabel(I.n)), I.color, P.wf === r.id); };
   if (D.running.length || wfLive.length) h += `<div class="pr-sec work"><span class="point work"></span> ${tr('app.workroom.sec_running')}</div>` + wfLive.map(wfRow).join('') + D.running.map((k) => row(k, D)).join('');
   if (wfOver.length) h += `<div class="pr-sec under">${tr('app.wf.secWorkflow')}</div>` + wfOver.map(wfRow).join('');
@@ -200,7 +201,7 @@ function drawStatus(D) {
   const L = CONV_STORE.limits, f = (p) => (p >= 90 ? 'err' : p >= 75 ? 'w' : ''), reset = (ms) => { const z = ms - Date.now(); return !ms ? '' : z <= 0 ? tr('app.workroom.refreshing') : z < DAY ? tr('app.workroom.reset_o', { h: Math.floor(z / 36e5), m: Math.floor(z / 6e4) % 60 }) : tr('app.workroom.reset_day', { time: new Date(ms).toLocaleString(locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }) }); };
   // 2026-11-18: bar, percentages and reset time in plain view (not only in title), without a section heading
   const sp = (title, x, o) => (x ? `<div class="pr-spR ${f(x.p)}" data-pa="usage" data-id="${o}" title="${tr('app.workroom.usage_t')}"><div class="l"><span>${title}</span><b>${x.p} %</b></div><div class="pr-bar"><i style="width:${Math.min(100, x.p)}%"></i></div><div class="pr-res">${esc(reset(x.reset))}</div></div>` : '');
-  write($('prUsage'), !isReal() || !(L && (L.h5 || L.week)) ? '' : `<div class="pr-sp">${sp(tr('app.workroom.window5H'), L.h5, 'h5')}${sp(tr('app.workroom.week_s'), L.week, 'week')}</div>`);
+  write($('prUsage'), !(L && (L.h5 || L.week)) ? '' : `<div class="pr-sp">${sp(tr('app.workroom.window5H'), L.h5, 'h5')}${sp(tr('app.workroom.week_s'), L.week, 'week')}</div>`);
   // Home agents today: finished runs in one row (list on click), in plain view only running, waiting and failed
   const midnight = new Date().setHours(0, 0, 0, 0), today = (ms) => ms >= midnight && ms < midnight + DAY, hm = (ms) => new Date(ms).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
   const ag = (M.home?.TOWER.d?.schedule || []).map((r) => { const po = r.last ? Date.parse(r.last.when) : 0, da = r.next ? Date.parse(r.next) : 0;
@@ -267,6 +268,7 @@ export async function openWorkroom({ withoutConv = false } = {}) {
   dispatchEvent(new Event('city-workroom')); // main.js stops the render loop
   if (active?.kind === 'interior') await backToCity(); // the Home interior has no chat, in the Workroom the city = "New"
   if (homeModule) setState({ homeModule: null });
+  demoLimits(); demoBusySeed(); // demo: sample usage in the status panel, ?busy: seeded conversations and a workflow (both do nothing in real mode)
   refreshPanel(); draw();
   if (!withoutConv && active === city) { const id = read(KEY.conv); if (id && CONV_STORE.conv.has(id)) await openConvPr(id); }
 }
@@ -281,11 +283,16 @@ export function closeWorkroom() {
 async function openConvPr(id) {
   if (String(id).startsWith('demo-')) { // demo mode: the floor with the agent (the simulated chat is the agent's log)
     const k = demoConv().find((x) => x.id === id); if (!k) return;
-    P.demoOpen = id; if (homeModule) setState({ homeModule: null });
+    P.demoOpen = id; demoChatOff(); if (homeModule) setState({ homeModule: null });
     if (active?.kind === 'floor' && active.n === k.n) selectAgent(k.ai); else await enterFloor(k.n, k.ai);
     return draw();
   }
   const k = CONV_STORE.conv.get(id), I = k && floors().get(k.floor); if (!I) return;
+  if (k.demoChat) { // demo conversation (demo-chat.js): the floor panel shows the chat, the script starts on the first opening
+    P.demoOpen = null; demoChatOpened(id); if (homeModule) setState({ homeModule: null });
+    if (!(active?.kind === 'floor' && active.n === k.floor)) await enterFloor(k.floor);
+    openConv(id); return draw();
+  }
   if (I.dk) { await M.home?.openHomeChat(I.dk, { id }); return draw(); } // Home agent: thread in the building's chat (a building without chat: only its panel)
   const n = floorCount(k.floor); if (!n || !WORLD.floors.has(n)) return;
   if (homeModule) setState({ homeModule: null });
@@ -356,6 +363,7 @@ function click(e) {
     case 'allow': case 'reject': { // Allow / Deny directly in the row (same as the Overview, wave 2)
       e.stopPropagation(); t.parentElement.querySelectorAll('button').forEach((x) => (x.disabled = true));
       if (String(t.dataset.z).startsWith('demo-')) { const k = demoConv().find((x) => x.id === t.dataset.z); if (k) ACTIONS.decide(k.n, k.ai, a === 'allow'); toast(a === 'allow' ? tr('app.workroom.allowed') : tr('app.workroom.rejected')); refreshPanel(); draw(); break; }
+      if (demoChatDecide(t.dataset.z, a === 'allow')) { toast(a === 'allow' ? tr('app.workroom.allowed') : tr('app.workroom.rejected')); draw(); break; } // demo conversation (demo-chat.js)
       permission(t.dataset.z, a === 'allow' ? 'allow' : 'reject', '').then(() => toast(a === 'allow' ? tr('app.workroom.allowed') : tr('app.workroom.rejected'))).catch((err) => { toast(tr('app.workroom.request_notPending', { error: err.message })); $('prScroll')._h = ''; draw(); });
       break;
     }

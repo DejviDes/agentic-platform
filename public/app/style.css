@@ -382,6 +382,10 @@ body.realMode #limits:hover + #limitsTip, body.realMode #limitsTip:hover { displ
 /* Claude app (2026-11-16): run_in_claude_app card, bubble with a message from the session in the app and a button in the bar above the field */
 .convApp textarea.md { width: 100%; box-sizing: border-box; margin: 0; padding: 8px 10px; border-radius: 8px; border: 0; background: var(--code); color: #dfe4f2; font: 11.5px/1.5 'JetBrains Mono', monospace; resize: vertical; }
 .convApp .note { font-size: 11.5px; color: var(--muted); } .convApp.no { opacity: .6; }
+/* Quick replies (quick_replies, 2026-12-01): small outlined buttons under the agent's last message, a click sends the text */
+.convReplies { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-start; margin: 10px 0 6px; }
+.convReplies .btn { padding: 7px 14px; font-size: 12.5px; font-weight: 600; border-radius: 999px; }
+.convReplies .btn:disabled { opacity: .5; cursor: default; }
 .msg.fromApp { align-self: stretch; max-width: none; background: var(--soft); color: var(--ink); border-left: 3px solid var(--accent); border-radius: 6px 12px 12px 6px; }
 .msg.fromApp .od { display: block; font: 600 10px var(--mono); color: var(--muted); margin-bottom: 3px; }
 .msg.fromApp .convTime { display: block; font: 500 9.5px var(--mono); opacity: .6; margin-top: 3px; text-align: right; }
@@ -879,6 +883,7 @@ body.show, body.show * { cursor: crosshair !important; }
 .ppVysPending { display: flex; align-items: center; gap: 6px; color: var(--muted); margin-bottom: 6px; }
 .ppVysF { display: flex; gap: 6px; } .ppVysF input { flex: 1; min-width: 0; height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: 12.5px var(--font); }
 .ppVysF input:focus { outline: none; border-color: var(--ink); }
+.ppVysGo { margin: 2px 0 4px; display: inline-flex; align-items: center; gap: 6px; }
 .ppVysNote { margin-top: 5px; font-size: 11px; color: var(--muted); }
 .ppGroup { margin-bottom: 8px; }
 .ppSkH { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 2px 5px; margin-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
@@ -1018,6 +1023,10 @@ body.standalone [data-window], body.standalone [data-focus], body.standalone .co
 .dpChHl { display: flex; align-items: center; gap: 10px; } .dpChHl .mono { flex: 1; }
 .dpCh .dpCard { background: var(--card); } .dpCh .dpCard.finished { background: var(--soft); }
 .dpCh .selectMenu { width: 260px; max-height: 250px; }
+/* demo variant of the dispatch card in the city panel (dispatch.js drawDemoDispatch), above the task status */
+#demoDispatch { flex: none; max-height: 70%; overflow-y: auto; padding: 4px 14px 10px; } #demoDispatch[hidden] { display: none; }
+#demoDispatch .dpMessage, #demoDispatch .dpReason { display: none; } /* compact: the card fits into the panel at 720 px height */
+body:has(#demoDispatch:not([hidden])) #panel .brainCard { display: none; }
 
 /* background tasks: grouped block of running delegated threads (conversations.js listHtml) */
 .convBg { margin: 2px 0 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); overflow: hidden; }
@@ -1662,6 +1671,12 @@ body.realMode #limits { cursor: pointer; }
 .nsNotch { padding: 0 0 12px; border-bottom: 1px solid var(--line); }
 .nsNotchCode { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
 .nsNotchCode b { font: 600 26px/1.2 var(--mono, monospace); letter-spacing: .12em; color: var(--ink); }
+.nsRestart:empty { display: none; }
+.nsR[data-nm="restart"]:has(+ .nsRestart:not(:empty)) { border-bottom: 0; }
+.nsRestart { padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+.nsRestartBox { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.nsRestartBox > .point { flex: none; } .nsRestartBox > b { flex: 1; font: 600 13px var(--font); color: var(--ink); }
+.nsRestartBox .btns { display: flex; gap: 6px; flex: none; }
 .nsNotchDev { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
 .nsNotchDev b { font: 600 13px var(--font); }
 .nsOv .nmS { font: 500 12.5px var(--font); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; background: var(--card); white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }

@@ -13,11 +13,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CLAUDE_BIN, MODELS, cleanEnv, who, loadTeam } from './agents.js';
+import { CLAUDE_BIN, latestModel, cleanEnv, who, loadTeam } from './agents.js';
 import { extractJson, listFloors } from './router.js';
 import { t } from './i18n.js';
 
-const MODEL = (MODELS.filter((m) => /opus/.test(m.id)).at(-1) || {}).id || 'opus'; // 2026-11-15: Opus splits (the newest from MODELS)
+const MODEL = () => latestModel('opus') || 'opus'; // 2026-11-15: Opus splits (the newest Opus from the list, models.js)
 const TIMEOUT = 120000, MAX_TEXT = 12000, MAX_TASKS = 25, MAX_READY = 100;
 const tail = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const error = (text, code) => Object.assign(new Error(text), { code });
@@ -74,7 +74,7 @@ export async function splitTasks(text, floors) {
     const q = query({
       prompt: text.slice(0, MAX_TEXT),
       options: {
-        model: MODEL, cwd: os.tmpdir(), pathToClaudeCodeExecutable: CLAUDE_BIN, env: cleanEnv(), abortController: ac,
+        model: MODEL(), cwd: os.tmpdir(), pathToClaudeCodeExecutable: CLAUDE_BIN, env: cleanEnv(), abortController: ac,
         systemPrompt: systemPrompt(list), tools: [], allowedTools: [], mcpServers: {}, strictMcpConfig: true, settingSources: [],
         maxTurns: 1, permissionMode: 'default', persistSession: false, thinking: { type: 'disabled' },
         canUseTool: async () => ({ behavior: 'deny', message: t('prompt.dispatch.withoutTools') }),

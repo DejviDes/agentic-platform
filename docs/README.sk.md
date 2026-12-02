@@ -8,6 +8,10 @@
 
 > Stav: **alfa**. Beží lokálne na tvojom počítači, na tvojom predplatnom Claude. Rozhranie je po anglicky s prepínačom do slovenčiny (Nastavenia › Vzhľad alebo `"language": "sk"` vo `world.json`).
 
+[![Minútové video na YouTube: Claude Code agenti ako 3D mesto](images/video-main.png)](https://youtu.be/mGIIiUIrGs0)
+
+*Minútové video na YouTube (po anglicky).*
+
 ![Mesto s ukážkovými dátami: budovy Study, Work, Projects a Control center a v strede Mozog, vpravo stav úloh s jednou úlohou, ktorá čaká na schválenie](images/city-demo.png)
 
 *Snímka zo zabudovaných ukážkových dát (appka bez servera ukazuje ukážkové mesto).*

@@ -22,7 +22,7 @@ import { userLabel, loadSetting, buildWorld } from './server/build-world.js';
 import { loadModules } from './server/modules.js'; // optional modules Home, Mail, mobile (enabled in world.json)
 import { changeLanguage, changeFloor, list as listMessages } from './server/floor-admin.js';
 import { language, t } from './server/i18n.js';
-import { cleanEnv, openInApp, conversationDetail, image, attachment, saveAttachment, floorConversations, publicTeam, setAgents, sendMessage, editMessage, rules, rename, hide, toTrash, resolve as resolveConv, pin, decide, decideCard, cardType, taskCard, newSessionCard, floorState, restartState, saveAll, agentActivity, pendingConversations, allSummaries, stop, sendImmediately, cancelFromQueue, floorCommands, cancelRule, namesState, setNames, CLAUDE_BIN, CLAUDE_VERSION } from './server/agents.js';
+import { cleanEnv, openInApp, conversationDetail, image, attachment, saveAttachment, floorConversations, publicTeam, setAgents, sendMessage, editMessage, rules, rename, hide, toTrash, resolve as resolveConv, pin, decide, decideCard, cardType, restartFromSettings, restartAvailable, runningTurns, taskCard, newSessionCard, floorState, restartState, saveAll, agentActivity, pendingConversations, allSummaries, stop, sendImmediately, cancelFromQueue, floorCommands, cancelRule, namesState, setNames, CLAUDE_BIN, CLAUDE_VERSION } from './server/agents.js';
 import { LIMITS, limitFromEvent, loadLimits, transcription, prepareTranscription, stopLimits, stopTranscription } from './server/extras.js';
 import { commitControlCenter, diffControlCenter, setPushBan, pushControlCenter, watchApp, controlCenterState } from './server/control-center.js';
 import { watchStates, notifyMac } from './server/os-notifications.js';
@@ -49,6 +49,7 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 process.removeAllListeners('warning');
 process.on('warning', (w) => { if (w.code !== 'CLAUDE_SDK_CAN_USE_TOOL_SHADOWED') console.warn(w.name + ': ' + w.message); });
 const PORT = Number(process.env.PORT || 4747);
+const STARTED = Date.now(); // start of this process: the Restart button in Settings sees the new server by it (/api/restart)
 const DATA = path.join(ROOT, 'data');
 const PREVIEW = path.join(ROOT, '..', 'mesto-agentov-nahlad', 'public'); // preview branch of the app at /nahlad/ (git worktree)
 // self-test before a restart: no port, nothing written to data/. --skuska is the original name of the switch: the running
@@ -150,7 +151,7 @@ setEscalation({ data: DATA, waiting: pendingConversations, calendar: async (a, b
 setScribe({ data: DATA }); // Scribe after a turn: state and unresolved cards data/scribe.json, log data/scribe.jsonl
 setChronicler({ data: DATA, emit, sendMessage, stop, findFloor });
 setWorkflowRuns({ data: DATA, emit, floors: () => [...allFloor(), findFloor('brain')].filter(Boolean) }); // Workflow runs: card and figures on the floor (workflow-runs.js), poll 4 s // nightly Chronicler 23:30 (on by default), questions data/chronicler-questions.json
-MOD.set({ data: DATA, emit, sendMessage, stop, push: MOD.modules.mobile?.sendPush }); // schedulers of enabled modules (Home: sorting, house, library, playground, task office; Mail: belt and overview), not in --selftest
+MOD.set({ data: DATA, emit, sendMessage, stop, floors: floorRouter, push: MOD.modules.mobile?.sendPush }); // schedulers of enabled modules (Home: sorting, house, library, playground, task office; Mail: belt and overview), not in --selftest
 setPushBan(() => loadSetting(WORLD_JSON).guards.bannedPush); // Control center commit/push: never to hosts from world.json `guards.bannedPush`
 setFiles(() => { // allowed file preview roots: `files.roots` in world.json, otherwise the Brain, every building root and the app folder
   const N = loadSetting(WORLD_JSON), m = N.brain, ex = N.files && typeof N.files === 'object' ? N.files : {};
@@ -271,6 +272,7 @@ const onlyClickCore = () => ({ // a function: texts are composed in the City lan
   '/api/rules': t('server.onlyClick.rules'),
   '/api/control-center/commit': t('server.onlyClick.commit'),
   '/api/control-center/push': t('server.onlyClick.push'),
+  '/api/control-center/restart': t('server.onlyClick.restart'),
   '/api/terminal': t('server.onlyClick.terminal'),
   '/api/claude-app': t('server.onlyClick.claudeApp'),
   '/api/new-session': t('server.onlyClick.newSession'),
@@ -424,7 +426,8 @@ const handler = async (req, res) => { // also for the mobile gateway (gateway.js
       if (!['allow', 'always', 'reject'].includes(decision)) return json(res, 400, { error: t('server.http.unknownDecision') });
       if (req.fromMobile && decision === 'always') return json(res, 403, { error: t('server.http.allowAlways') });
       if (decision === 'allow' && !freshFaceId(req)) return json(res, 401, { error: t('server.http.faceId'), freshFaceId: true });
-      return json(res, decide(id, decision, message) ? 200 : 404, { ok: true });
+      const r = decide(id, decision, message); // true | false (not waiting) | { error } (expired card from before a restart)
+      return r === true ? json(res, 200, { ok: true }) : json(res, 404, { error: r?.error || t('server.card.noPending') });
     }
     if (post && route === '/api/card') { const d = await body(req); if (d.yes && CARDS_FACE_ID.has(cardType(d.id)) && !freshFaceId(req)) return json(res, 401, { error: t('server.http.faceId'), freshFaceId: true }); const r = decideCard(d.id, d); return json(res, r.error ? 404 : 200, r); }
     if (route === '/api/rules') {
@@ -460,6 +463,9 @@ const handler = async (req, res) => { // also for the mobile gateway (gateway.js
       return fs.createReadStream(s).pipe(res);
     }
     // Control center: app git state, file diff, commit (and push) only by a click in the app (POST with Origin and Sec-Fetch-Site same-origin, not curl without them)
+    // Settings › Mac › Restart server (2026-12-01): state for the button (phase, waiting turns, start time to see the new process) and the restart itself
+    if (route === '/api/restart' && !post) return json(res, 200, { available: restartAvailable(), restart: restartState(), running: runningTurns(), started: STARTED });
+    if (post && route === '/api/control-center/restart') { const r = await restartFromSettings(); return json(res, r.error ? 409 : 200, r); }
     if (route === '/api/control-center') return json(res, 200, { ...(await controlCenterState(ROOT)), restart: restartState() });
     if (route === '/api/control-center/diff') { try { return json(res, 200, await diffControlCenter(ROOT, q('file') || '')); } catch (e) { return json(res, e.code || 500, { error: e.message }); } }
     if (post && route === '/api/control-center/push') { // push of unpushed commits (main → origin), without a commit

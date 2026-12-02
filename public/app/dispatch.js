@@ -7,8 +7,9 @@
 // HTML only, no 3D scene and no UI state in state.js (local module state: menus and expanded card edits).
 import { active } from './state.js';
 import { $, esc } from './utils.js';
-import { BUILDINGS, HOME_TEAM } from './demo-data.js';
-import { WORLD } from './world.js';
+import { BUILDINGS, HOME_TEAM, demoSplit } from './demo-data.js';
+import { WORLD, ACTIONS, newTask, emit, change } from './world.js';
+import { SOURCE } from './source.js';
 import { CONV_STORE, floorCount, isReal } from './api.js';
 import { toast } from './panel.js';
 import { enterInterior, enterFloor } from './navigation.js';
@@ -22,6 +23,8 @@ export const DISPATCH_ID = 'control-center/dispatch';
 export const DISPATCH_NAME = 'Dispečing'; // floor name in WORLD (source.js)
 const DISPATCH = { on: false, ready: [], connectionError: '', connectionLoaded: false };
 // cards in the chat: menu = open .vyber { kt, ku, kind }, edit = edits of waiting tasks `${kt}|${ku}` → { floor, agent, message, agentName }, kde = card → conversation id, running = started requests
+// DEMO: the demo variant of the card (only SOURCE.mode === 'demo', without a server): proposed by a multi-part task typed into the panel, same rendering and clicks as in the chat
+const DEMO_CONV = 'demo-dispatch', DEMO = { card: null, html: '', seq: 0 };
 const CARD = { menu: null, edit: new Map(), where: new Map(), running: 0, hanging: false };
 export const dispatchRunning = () => CARD.running > 0;
 export const isDispatch = (pid) => pid === DISPATCH_ID;
@@ -44,9 +47,10 @@ function catalog() {
   return r;
 }
 const nWorld = (pid) => (WORLD.floors.has(pid) ? pid : floorCount(pid)); // floor name in WORLD by id (or name in the demo)
+const agentKey = (a) => a.k || (a.lead ? 'lead' : a.name); // demo agents have no k: the lead and the others by name
 function teamFloor(pid, common) { // [{ k, name, emoji }], always at least the lead and the current agent
   const n = nWorld(pid), P = n && WORLD.floors.get(n);
-  const t = P ? P.agents.map((a) => ({ k: a.k || 'lead', name: a.name, emoji: a.emoji || '' })) : [{ k: 'lead', name: tr('app.dispatch.lead'), emoji: '🧭' }];
+  const t = P ? P.agents.map((a) => ({ k: agentKey(a), name: a.name, emoji: a.emoji || '' })) : [{ k: 'lead', name: tr('app.dispatch.lead'), emoji: '🧭' }];
   if (common && !t.some((a) => a.k === common.k)) t.push(common);
   return t;
 }
@@ -99,7 +103,7 @@ export function dispatchCardHtml(s, conv) {
     ${pending > 1 ? `<button class="btn p" data-dk="all" data-kt="${esc(s.id)}" title="${tr('app.dispatch.all_t')}">${ico('play')} ${tr('app.dispatch.all', { n: pending })}</button>` : ''}</div>
     ${items.map((u) => taskHtml(s.id, u)).join('')}</div>`;
 }
-function findCard(conv, kt) { return (CONV_STORE.messages.get(conv) || []).find((s) => s?.type === 'dispatchTasks' && s.id === kt) || null; }
+function findCard(conv, kt) { if (conv === DEMO_CONV) return DEMO.card?.id === kt ? DEMO.card : null; return (CONV_STORE.messages.get(conv) || []).find((s) => s?.type === 'dispatchTasks' && s.id === kt) || null; }
 function hangInput() { // typing into messages on cards (the listener is attached only at the first card, at module top level there are only declarations)
   if (CARD.hanging) return; CARD.hanging = true;
   document.addEventListener('input', (e) => {
@@ -113,6 +117,7 @@ function hangInput() { // typing into messages on cards (the listener is attache
 }
 async function sendCard(conv, kt, action, ids) {
   const s = conv && findCard(conv, kt); if (!s) return toast(tr('app.dispatch.card_notFound'));
+  if (conv === DEMO_CONV) return demoCard(s, action, ids);
   const edits = {};
   for (const x of s.tasks) if (x.status === 'pending') { const e = CARD.edit.get(kl(kt, x.id)); if (e) edits[x.id] = { floor: e.floor, agent: e.agent, message: e.message }; }
   CARD.running++;
@@ -138,7 +143,56 @@ export async function dispatchCardClick(t, conv, redraw) {
   if (d.dk === 'all') return sendCard(conv, kt, 'start', s?.tasks.filter((x) => x.status === 'pending').map((x) => x.id));
   if (['start', 'prepare', 'no', 'restore'].includes(d.dk) && u) return sendCard(conv, kt, d.dk, [ku]);
   if (d.dk === 'open' && u?.conv) return openPlace(u.floor, { conv: u.conv });
-  if (d.dk === 'prep') return openDispatch();
+  if (d.dk === 'prep' && conv !== DEMO_CONV) return openDispatch();
+}
+
+// ---------- demo variant of the card (SOURCE.mode === 'demo', without a server) ----------
+// The task typed into the panel has several parts → the card with the split (floor + agent from the demo data), "Start all" starts the tasks in WORLD:
+// they fly to the agents (lead delegates), the floors light up as working and the progress grows slowly (so the calm demo does not finish them on its own).
+export function demoDispatchPropose(text) {
+  if (SOURCE.mode !== 'demo') return false;
+  const sp = demoSplit(text), parts = sp ? sp.parts.filter((x) => WORLD.floors.has(x.floor)) : [];
+  if (parts.length < 2) return false;
+  const tasks = parts.map((x, i) => ({ id: 'd' + (i + 1), title: x.title, floor: x.floor, agent: x.agent, agentName: x.agent, status: 'pending',
+    message: tr('app.dispatch.demo_message', { task: x.title, goal: sp.goal || text }), reason: tr('app.dispatch.demo_reason', { word: x.word }) }));
+  DEMO.card = { id: 'demo-card-' + ++DEMO.seq, type: 'dispatchTasks', tasks };
+  CARD.where.set(DEMO.card.id, DEMO_CONV); CARD.menu = null;
+  drawDemoDispatch(true);
+  return true;
+}
+// shows the card above the task status in the panel (called from refreshPanel on each redraw, written only on a change and not while typing into it)
+export function drawDemoDispatch(show) {
+  let el = $('demoDispatch');
+  if (!el) {
+    if (!DEMO.card) return;
+    el = document.createElement('div'); el.id = 'demoDispatch'; $('content').before(el);
+    el.addEventListener('click', (e) => { const t = e.target.closest('[data-dk]'); if (t) dispatchCardClick(t, DEMO_CONV, () => drawDemoDispatch(true)); });
+  }
+  const on = !!show && !!DEMO.card && SOURCE.mode === 'demo';
+  el.hidden = !on;
+  const html = on ? dispatchCardHtml(DEMO.card, DEMO_CONV) : '';
+  if (html !== DEMO.html && !el.contains(document.activeElement?.closest('textarea'))) { DEMO.html = html; el.innerHTML = html; }
+}
+function demoCard(s, action, ids) {
+  let order = 0;
+  for (const x of s.tasks) {
+    if (!ids?.includes(x.id)) continue;
+    if (action === 'start' && x.status === 'pending') { Object.assign(x, effect(s.id, x)); x.status = 'running'; demoStart(x, order++); }
+    else if (action === 'no' && x.status === 'pending') x.status = 'no';
+    else if (action === 'prepare' && x.status === 'pending') x.status = 'ready';
+    else if (action === 'restore' && x.status !== 'running') x.status = 'pending';
+  }
+  if (!s.tasks.some((x) => x.status === 'pending')) setTimeout(() => { DEMO.card = null; drawDemoDispatch(true); }, 2600); // after the round the card steps aside, the tasks stay at the top of the task status
+  change(); drawDemoDispatch(true);
+}
+function demoStart(x, i) {
+  const P = WORLD.floors.get(x.floor); if (!P) return;
+  const idx = P.agents.findIndex((a) => agentKey(a) === x.agent), lead = P.agents[0];
+  if (idx <= 0) return ACTIONS.assignFloor(x.floor, x.message); // the lead was chosen: it splits the task further (as in the demo panel)
+  const u = newTask(x.floor, idx, x.title, 'flies', 0.06);
+  u.fresh = true; u.time = WORLD.time; u.flies = 0.7 + i * 0.45; u.duration = 160 + Math.round(Math.random() * 40); // slow growth: the task does not finish within the shot
+  lead.status = 'delegates'; lead.timer = u.flies + 0.6;
+  emit('delegate', { n: x.floor, u }); change();
 }
 export function dispatchCardClose() { if (CARD.menu) { CARD.menu = null; return true; } return false; } // Esc / click outside closes the open menu
 
@@ -173,7 +227,7 @@ async function startPrepared(p) {
   } catch (e) { toast(`${e.message}`); }
 }
 // opens the floor (and the conversation, or an empty field with a prefilled message for the agent) and closes the window
-async function openPlace(pid, { conv = null, message = '', agent = 'lead' } = {}) {
+export async function openPlace(pid, { conv = null, message = '', agent = 'lead' } = {}) {
   closeDispatch();
   const n = nWorld(pid), dk = String(pid).startsWith('home/') ? String(pid).slice(5) : null;
   if (!n) { if (dk && hasHomeChat(dk)) return M.home?.openHomeChat(dk, conv ? { id: conv } : { text: message, create: true }); if (dk && HOME_TEAM[dk]) return enterInterior(dk); return toast(tr('app.dispatch.floor_notFound', { id: pid })); } // Home building: its chat

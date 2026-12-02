@@ -21,6 +21,8 @@ import { units, toPercent, toUnits, tally, learnFromResult, settings as settings
 import { usageInWindow } from './usage-sessions.js';
 import { record as recordBrain } from './brain-activity.js';
 import { t as tl } from './i18n.js';
+import { MODELS, normalizeModel, initModels } from './models.js';
+import * as pendingCards from './pending-cards.js'; // pending cards survive a server restart (2026-12-01)
 import * as wakeups from './wakeups.js'; // wake_when tool: waits for a detached job and wakes the agent
 import { commitFromStep, scribeCard, processTurn, resolveCard as resolveScribeCard } from './scribe.js'; // Scribe after a turn (2026-11-25)
 import fs from 'node:fs';
@@ -58,12 +60,8 @@ try {
 
 // Model and effort of agents. Order: choice in the conversation → floor in world.json ("model", "effort") → "agents" in world.json
 // → PRESET. Only from these lists (nothing else gets from the browser to the CLI).
-export const MODELS = [
-  { id: 'claude-opus-5-5', name: 'Opus 5.5' },
-  { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
-  { id: 'claude-haiku-5-5', name: 'Haiku 5.5' },
-  { id: 'claude-fable-5-1', name: 'Fable 5.1' },
-];
+// The model list comes from the Agent SDK at start (models.js, data/models.json), a static list is only the fallback.
+export { MODELS, latestModel } from './models.js';
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // Permission mode (2026-11-10): as in Claude Code. bypassPermissions is deliberately missing (everything without asking, even outside the folder).
 // The guards in HOOKS apply in every mode: push to the school GitLab, writes to .claude/agents and CLAUDE.md, permanent deletion.
@@ -75,7 +73,7 @@ export const MODES = [
   { id: 'auto', name: 'Auto', get description() { return tl('server.mode.auto.description'); } },
 ];
 const PRESET = { model: 'claude-opus-5-5', effort: 'medium', mode: 'auto' }; // 2026-11-10: all new conversations default to Auto (the user's decision)
-const validModel = (m) => (MODELS.some((x) => x.id === m) ? m : null);
+const validModel = normalizeModel; // an old id (claude-fable-5-1) moves to the newest of its family
 const validEffort = (e) => (EFFORTS.includes(e) ? e : null);
 const validMode = (r) => (MODES.some((x) => x.id === r) ? r : null);
 
@@ -104,7 +102,7 @@ export function cleanEnv() {
 // restart_server shows its own card (in every mode), so it is here and does not go through canUseTool.
 // SubagentHandback (an employee's final report) and ToolSearch (loading a schema) must go without a card: a background employee
 // and a turn started by a notification have nowhere to show an approval, the CLI then denies them ("The user doesn't want…") and the message is lost.
-const WITHOUT_ASKING = ['Read', 'Glob', 'Grep', 'Agent', 'Task', 'TodoWrite', 'Skill', 'SubagentHandback', 'ToolSearch','mcp__agentic__propose_team', 'mcp__agentic__propose_memory', 'mcp__agentic__view_conversation', 'mcp__agentic__restart_server', 'mcp__agentic__propose_title', 'mcp__agentic__propose_tasks', 'mcp__agentic__run_in_claude_app', 'mcp__agentic__run_in_new_session', 'mcp__agentic__personal_mail', 'mcp__agentic__plan', 'mcp__agentic__show_file', 'mcp__agentic__confirm_question', 'mcp__agentic__wake_when', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'];
+const WITHOUT_ASKING = ['Read', 'Glob', 'Grep', 'Agent', 'Task', 'TodoWrite', 'Skill', 'SubagentHandback', 'ToolSearch','mcp__agentic__propose_team', 'mcp__agentic__propose_memory', 'mcp__agentic__view_conversation', 'mcp__agentic__restart_server', 'mcp__agentic__propose_title', 'mcp__agentic__propose_tasks', 'mcp__agentic__run_in_claude_app', 'mcp__agentic__run_in_new_session', 'mcp__agentic__personal_mail', 'mcp__agentic__plan', 'mcp__agentic__show_file', 'mcp__agentic__confirm_question', 'mcp__agentic__wake_when', 'mcp__agentic__quick_replies', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'];
 const WRITE = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
 
 // Banned push: `guards.bannedPush` in world.json is a list of git remote hosts (e.g. "gitlab.example.com"), empty by default.
@@ -153,7 +151,7 @@ const PLIST_RE = new RegExp('^' + fwd(path.join(HOME, 'Library', 'LaunchAgents')
 const DATA_DIR_RE = /^data(?:-(?:backup|zaloha)[^/]*|\.migrating[^/]*)?(?:\/|$)/;
 // Approval API the agent never calls (only the user by clicking). Both shapes are guarded during the transition:
 // the English routes (current code) and the original Slovak ones (older floors, agents and notes still know them).
-const CLICK_API = /\/api\/(?:control-center\/(?:commit|push)|permission|card|claude-app|new-session|rules|sorting\/(?:proposal|exceptions|approve|is)|inbox|house\/(?:diary|toggle|run)|mail\/(?:answer|toggle|run|pass\/(?:action|resolve|collect|explain))|library\/(?:rating|toggle|run)|garden\/uncheck|playground\/(?:write|toggle|run)|tasks\/(?:change|new|names|restore|toggle|run)|dispatch\/(?:run|prepare|cancel|card)|brain\/answer|chronicler\/(?:toggle|run)|scribe)\b/;
+const CLICK_API = /\/api\/(?:control-center\/(?:commit|push|restart)|permission|card|claude-app|new-session|rules|sorting\/(?:proposal|exceptions|approve|is)|inbox|house\/(?:diary|toggle|run)|mail\/(?:answer|toggle|run|pass\/(?:action|resolve|collect|explain))|library\/(?:rating|toggle|run)|garden\/uncheck|playground\/(?:write|toggle|run)|tasks\/(?:change|new|names|restore|toggle|run)|dispatch\/(?:run|prepare|cancel|card)|brain\/answer|chronicler\/(?:toggle|run)|scribe)\b/;
 const CLICK_API_LEGACY = /\/api\/(?:centrala\/(?:commit|push)|povolenie|karta|claude-appka|nova-session|pravidla|triedenie\/(?:navrh|vynimky|schval|is)|inbox|dom\/(?:dennik|prepni|spusti)|posta\/(?:odpoved|prepni|spusti|pas\/(?:akcia|vybav|zber|vysvetli))|kniznica\/(?:hodnotenie|prepni|spusti)|zahrada\/odskrtni|ihrisko\/(?:zapis|prepni|spusti)|ulohy\/(?:zmen|nova|nazvy|obnov|prepni|spusti)|dispecing\/(?:spusti|priprav|zrus|karta)|mozog\/odpoved|kronikar\/(?:prepni|spusti)|zapisovac)\b/;
 const inCity = (a) => a === fwd(CITY) || a.startsWith(fwd(CITY) + '/');
 const BAN_DATA = () => tl('prompt.ban.data');
@@ -366,12 +364,14 @@ let always = {}; // "always allow": { "projekty/Pokus": ["Edit", "Bash:python3"]
 const novId = () => 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const now = () => Date.now();
 let saveT = null;
-const saveConv = () => { clearTimeout(saveT); saveT = setTimeout(() => fs.writeFileSync(CONV_FILE, JSON.stringify({ conversations: [...CONV.values()] }, null, 1)), 300); };
+let sendAfterCard = (o) => sendMessage(o);
+let CLOSING = false; // saveAll before the process exit: nothing is written after it (cards cancelled by dying CLIs must stay pending for the restart)
+const saveConv = () => { clearTimeout(saveT); saveT = setTimeout(() => !CLOSING && fs.writeFileSync(CONV_FILE, JSON.stringify({ conversations: [...CONV.values()] }, null, 1)), 300); };
 const saveAlways = () => fs.writeFileSync(PERMISSIONS, JSON.stringify(always, null, 2));
 const messagesT = new Map();
 function saveMessages(id, immediately = false) {
   clearTimeout(messagesT.get(id));
-  const write = () => { messagesT.delete(id); const s = MESSAGES.get(id); if (s) fs.writeFileSync(path.join(MESSAGES_DIR, id + '.json'), JSON.stringify(s)); };
+  const write = () => { messagesT.delete(id); const s = MESSAGES.get(id); if (s && !CLOSING) fs.writeFileSync(path.join(MESSAGES_DIR, id + '.json'), JSON.stringify(s)); };
   if (immediately) write(); else messagesT.set(id, setTimeout(write, 1500));
 }
 function messages(id) {
@@ -461,13 +461,23 @@ function tidyAttachments() {
   } catch (e) { console.warn('Upratovanie príloh:', e.message); }
 }
 
+// models available to this CLI and subscription: supportedModels() over a silent input (no message, no tokens), the process is closed at once
+async function discoverModels() {
+  let end; const quiet = (async function* () { await new Promise((r) => (end = r)); })();
+  const q = query({ prompt: quiet, options: { cwd: HOME, env: cleanEnv(), pathToClaudeCodeExecutable: CLAUDE_BIN, settingSources: [] } });
+  try { return await Promise.race([q.supportedModels(), wait(20000).then(() => { throw new Error('supportedModels timeout'); })]); }
+  finally { try { end?.(); q.close(); } catch {} }
+}
 export function setAgents(o) {
+  if (o.sendAfterCard) sendAfterCard = o.sendAfterCard; // tests: the message after a card from before a restart without Claude
   ({ findFloor } = o); if (o.dispatcher) dispatcher = o.dispatcher; if (o.questionChronicler) questionChronicler = o.questionChronicler; /* { verify(ulohy), context() } z dispatch.js (nástroj propose_tasks a prompt Dispečera) */ if (o.allPaths) allPaths = o.allPaths; ROOT = o.root || null; endProcess = o.end || null; emitOut = o.emit; changeLimits = o.limits; if (o.limitsStatus) limitsStatus = o.limitsStatus; DATA = o.data; WORLD_JSON = o.worldJson || null;
   CONV_FILE = path.join(DATA, 'conversations.json'); MESSAGES_DIR = path.join(DATA, 'messages'); PERMISSIONS = path.join(DATA, 'permissions.json'); IMAGES_DIR = path.join(DATA, 'images'); ATTACHMENTS_DIR = path.join(DATA, 'attachments');
   fs.mkdirSync(MESSAGES_DIR, { recursive: true }); fs.mkdirSync(IMAGES_DIR, { recursive: true }); fs.mkdirSync(ATTACHMENTS_DIR, { recursive: true });
   tidyAttachments(); setInterval(tidyAttachments, 24 * 3600e3).unref();
   try { always = JSON.parse(fs.readFileSync(PERMISSIONS, 'utf8')); } catch { always = {}; }
   HIDDEN_FILE = path.join(DATA, 'hidden.json'); try { HIDDEN = new Set(JSON.parse(fs.readFileSync(HIDDEN_FILE, 'utf8'))); } catch { HIDDEN = new Set(); }
+  pendingCards.init({ data: DATA });
+  if (!o.withoutModels) initModels({ data: DATA, cliVersion: CLAUDE_VERSION, discover: discoverModels }).then((r) => { if (r.source === 'sdk') console.log('models:', MODELS.map((m) => m.id).join(', ')); }).catch(() => {});
   wakeups.init({ data: DATA, exists: (cid) => CONV.has(cid), wake: wakeUp });
   setTimeout(afterRestart, 4000).unref(); // the conversation that requested the restart gets a message (data/restart.json)
   if (fs.existsSync(CONV_FILE)) {
@@ -508,7 +518,7 @@ export function summary(k) {
   const z = LIVE.get(k.id);
   return { id: k.id, sid: k.sid, floor: k.floor, agent: k.agent, title: k.title, parent: k.parent, created: k.created, changed: k.changed,
     context: k.context || 0, status: z?.status || k.status || 'none', start: z?.start || null, duration: k.duration || null, count: k.count || 0, direct: k.agent !== 'lead' && !k.parent, cwd: k.cwd ? tilde(k.cwd) : null,
-    model: k.model || null, effort: k.effort || null, mode: k.mode || null, ultracode: !!k.ultracode, modelActual: k.modelActual || null, effortActual: k.effortActual || null,
+    model: (k.model && validModel(k.model)) || null, effort: k.effort || null, mode: k.mode || null, ultracode: !!k.ultracode, modelActual: k.modelActual || null, effortActual: k.effortActual || null,
     breakdown: k.breakdown || null, number: k.number || null, pinned: k.pinned || null, scheduled: !!k.scheduled || (String(k.floor).startsWith("home/") && / \d{4}-\d{2}-\d{2}$/.test(k.title || "")), app: !!z?.app, plan: z?.plan || null, // pinned = time pinned to the top; app = the CLI waits for a message from the Claude app; work plan in this run { h, n, step } (label above the agent, api.js)
     usageP: k.usage ? toPercent(k.usage) : 0, // estimated % of 5 h for the whole conversation including the team (ratio of the current window, usage.js)
     usageWindow: k.sid ? usageInWindow(k.sid) : null, // % in the current 5 h window, the same number as the Usage limit window
@@ -1016,7 +1026,13 @@ function planFromTool(name, v = {}, tasks) {
 const tasksConv = new Map(); // kid → tasks from TaskCreate (live run)
 
 // ---------- approval and cards ----------
-const PENDING = new Map(); // request id → { floor, conv, resolve, enter, key, run }
+// Cards of the types in pending-cards.js (approve, hire, memory, questions) are also written to data/pending-cards.json when created and removed
+// when settled or cancelled, so they can be settled after a server restart (restoreCard). persist: false = card that makes no sense after a restart.
+class TrackedCards extends Map {
+  set(id, c) { super.set(id, c); if (c && c.persist !== false && !CLOSING) pendingCards.track(id, c.resolve ? { type: 'approve', conv: c.conv, i: c.i, floor: c.floor, tool: c.tool, enter: c.enter, key: c.key, when: c.when } : { type: c.type, conv: c.conv, i: c.i, floor: c.run?.P?.id, ...(c.target ? { target: c.target, targetAbs: c.targetAbs } : {}), when: c.when }); return this; }
+  delete(id) { const had = super.delete(id); if (had && !CLOSING) pendingCards.untrack(id); return had; }
+}
+const PENDING = new TrackedCards(); // request id → { floor, conv, i, tool, resolve, enter, key, run }
 let counter = 0;
 // Key of an "Always allow" rule (2026-11-23). For Bash it is the command + what exactly it runs, not just the first word (`Bash:python3` would allow
 // anything): interpreters (python, node, bash, perl, osascript…) also get the script target (`Bash:python3 script.py`), npm/pnpm/yarn/git
@@ -1073,16 +1089,17 @@ async function poziadaj(run, nastroj, enter, o) {
   if (nastroj === 'SendMessage' && isAddressApp(run.k, enter.to)) return { behavior: 'allow', updatedInput: enter }; // reply to a Claude app session that wrote to us (2026-11-16), without a card
   const key = ruleKey(nastroj, enter);
   if (key && always[P.id]?.includes(key)) return { behavior: 'allow', updatedInput: enter };
+  if (takeOnce(P.id, nastroj, enter)) return { behavior: 'allow', updatedInput: enter }; // the same call approved on a card after a server restart
   // whom the request belongs to: the conversation where the tool appeared (lead or an employee's nested task)
   let kid = run.owner.get(o.toolUseID) || run.convTask.get(o.agentID);
   if (!kid) { await new Promise((r) => setTimeout(r, 60)); kid = run.owner.get(o.toolUseID) || run.convTask.get(o.agentID) || run.k.id; }
   const k = CONV.get(kid) || run.k;
   if (nastroj === 'AskUserQuestion') return ask(run, k, enter, o);
   return new Promise((resolve) => {
-    const id = `p${++counter}`;
+    const id = cardId('p'); // unique also after a restart (the card can be settled after it, pending-cards.js)
     const s = add(k, { type: 'approve', id, tool: nastroj, key, ...(key ? {} : { withoutAlways: true }), ...descriptionActions(nastroj, enter, P.path, o) });
     const vybav = (decision, vysledok) => {
-      if (!PENDING.has(id)) return;
+      if (CLOSING || !PENDING.has(id)) return; // process exit: the card stays pending for the restart
       PENDING.delete(id);
       edit(k, s.i, { resolved: decision });
       if (run.active) setStatus(k, 'running');
@@ -1093,7 +1110,7 @@ async function poziadaj(run, nastroj, enter, o) {
       }
       resolve(vysledok);
     };
-    PENDING.set(id, { floor: P.id, conv: k.id, resolve: vybav, enter, key, run });
+    PENDING.set(id, { floor: P.id, conv: k.id, i: s.i, tool: nastroj, resolve: vybav, enter, key, run });
     o.signal?.addEventListener('abort', () => vybav('zrušené', { behavior: 'deny', message: tl('server.action.cancelled') }));
     setStatus(k, 'pending'); // a lead whose employee waits for approval stays "working" (as in design v13b)
   });
@@ -1115,14 +1132,14 @@ function ask(run, k, enter, o) {
       resolve({ behavior: 'allow', updatedInput: { ...enter, answers } });
     };
     CARDS.set(s.id, { conv: k.id, i: s.i, type: 'questions', run, done });
-    o.signal?.addEventListener('abort', () => { if (CARDS.delete(s.id)) { edit(k, s.i, { status: 'cancelled' }); done(null); } });
+    o.signal?.addEventListener('abort', () => { if (!CLOSING && CARDS.delete(s.id)) { edit(k, s.i, { status: 'cancelled' }); done(null); } });
     setStatus(k, 'pending');
   });
 }
 const pendingInRun = (run) => [...PENDING.values(), ...CARDS.values()].some((c) => c.run === run);
 
 export function decide(id, decision, message) {
-  const c = PENDING.get(id); if (!c) return false;
+  const c = PENDING.get(id); if (!c) return decideRestored(id, decision);
   if (decision === 'reject') {
     c.resolve('zamietnuté', { behavior: 'deny', message: message?.trim() ? tl('prompt.deny.rejected', { text: message.trim() }) : tl('prompt.deny.rejectedWithout') });
   } else {
@@ -1135,14 +1152,76 @@ export const rules = (pid) => always[pid] || [];
 export function cancelRule(pid, key) { always[pid] = (always[pid] || []).filter((x) => x !== key); saveAlways(); return always[pid]; }
 
 // hiring and memory cards (the lead's own tools wait for a click)
-const CARDS = new Map(); // card id → { conv, i, type, run, done(result) }
-export const cardType = (id) => CARDS.get(id)?.type; // server.js: cards that want a fresh Face ID from the phone
+const CARDS = new TrackedCards(); // card id → { conv, i, type, run, done(result) }
+export const cardType = (id) => CARDS.get(id)?.type || pendingCards.get(id)?.type || (scribeCard(id) ? 'memory' : undefined); // server.js: cards that want a fresh Face ID from the phone (also a card waiting from before a restart)
+
+// ---------- cards after a server restart (2026-12-01) ----------
+// The turn that waited for the card died with the old process. The card stays active in the history (saveAll), the record is in pending-cards.js.
+// A click settles it as usual (hiring writes the agents, memory writes the note) and then the conversation continues with a message (resume sid).
+// Rejection only marks the card. The record is removed before anything else, so the second click (also from the phone) finds nothing.
+const CANCEL_EDIT = (type) => (type === 'memory' ? { status: 'no' } : ['deleg', 'cap', 'questions', 'delegGroup', 'delegSk'].includes(type) ? { status: 'cancelled' } : { cancelled: true });
+function cardActive(z, s) {
+  if (!s || s.id !== z.id || s.type !== z.type) return false;
+  if (z.type === 'approve') return !s.resolved;
+  if (z.type === 'hire') return !s.cancelled && !s.done && (s.candidates || []).some((x) => x.status === 'proposed');
+  return s.status === 'proposed';
+}
+function restoreCard(id) { // → null (nothing waits), { expired: true } or { z, k, s, P }
+  const z = pendingCards.get(id); if (!z) return null;
+  const k = CONV.get(z.conv), s = k ? messages(k.id)[z.i] : null, P = z.floor ? findFloor(z.floor) : null;
+  if (!k || !P || !cardActive(z, s)) { pendingCards.untrack(id); return null; }
+  if (pendingCards.expired(z)) { pendingCards.untrack(id); edit(k, s.i, z.type === 'approve' ? { resolved: tl('server.card.expiredState') } : { ...CANCEL_EDIT(z.type), expired: true }); return { expired: true }; }
+  return { z, k, s, P };
+}
+// message to the conversation after a card from before a restart (a nested employee thread has no session of its own: its lead gets it)
+function continueAfterCard(k, text) {
+  let root = k; while (root?.parent) root = CONV.get(root.parent);
+  if (!root) return;
+  sendAfterCard({ id: root.id, text, when: 'next' }).catch((e) => console.warn('card after restart:', e.message));
+}
+// One-time allow of exactly the same call (tool + input) approved after a restart, 2 h, without an "always" rule
+const ONCE = new Map(); // floor → [{ sig, until }]
+const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter((x) => v[x] != null && v[x] !== false && v[x] !== '').map((x) => [x, canon(v[x])])) : v);
+const signature = (tool, enter) => tool + '\n' + JSON.stringify(canon(enter || {}));
+function allowOnce(pid, tool, enter) { const l = (ONCE.get(pid) || []).filter((x) => x.until > now()); l.push({ sig: signature(tool, enter), until: now() + 2 * 3600e3 }); ONCE.set(pid, l); }
+export function takeOnce(pid, tool, enter) { // canUseTool (requestPermission); exported for the test
+  const l = ONCE.get(pid); if (!l?.length) return false;
+  const sig = signature(tool, enter), j = l.findIndex((x) => x.sig === sig && x.until > now());
+  if (j < 0) return false;
+  l.splice(j, 1); return true;
+}
+function decideRestored(id, decision) { // tool approval card from before a restart: true | false (not waiting) | { error }
+  const r = restoreCard(id); if (!r) return false;
+  if (r.expired) return { error: tl('server.card.expired') };
+  const { z, k, s, P } = r;
+  pendingCards.untrack(id);
+  if (decision === 'reject') { edit(k, s.i, { resolved: 'zamietnuté' }); return true; }
+  if (decision === 'always' && z.key) { (always[P.id] ||= []).includes(z.key) || always[P.id].push(z.key); saveAlways(); }
+  allowOnce(P.id, z.tool, z.enter);
+  edit(k, s.i, { resolved: decision === 'always' ? 'povolené vždy' : 'povolené' });
+  continueAfterCard(k, tl('prompt.card.afterRestart.tool', { tool: z.tool, input: descriptionTool(z.tool, z.enter || {}, P.path) || '' }));
+  return true;
+}
+// hiring, memory and questions card from before a restart: back into CARDS (decideCard settles it as usual), done() continues the conversation
+function restoreCardInto(id) {
+  const r = restoreCard(id); if (!r) return null;
+  if (r.expired) return r;
+  const { z, k, s, P } = r;
+  const done = z.type === 'hire' ? (list) => {
+    const yes = (list || []).filter((x) => x.status === 'accepted'), no = (list || []).filter((x) => x.status === 'no');
+    if (yes.length) continueAfterCard(k, tl('prompt.card.afterRestart.hire', { list: yes.map((x) => tl('prompt.team.acceptedRow', { name: x.name, slug: x.file.replace(/^.*\/|\.md$/g, ''), file: x.file })).join(', '), no: no.length ? tl('prompt.team.declined', { list: no.map((x) => x.name).join(', ') }) : '' }));
+  } : z.type === 'memory' ? (yes, text) => { if (yes) continueAfterCard(k, tl('prompt.card.afterRestart.memory', { path: s.path || '', text: tail(text, 300) })); }
+    : z.type === 'questions' ? (ans) => { if (ans) continueAfterCard(k, tl('prompt.card.afterRestart.questions', { answers: s.questions.map((q, j) => `- ${q.question} → ${ans[j] || '(bez odpovede)'}`).join('\n') })); }
+    : () => {};
+  const c = { conv: k.id, i: z.i, type: z.type, run: { P }, done, when: z.when, restored: true, ...(z.target ? { target: z.target, targetAbs: z.targetAbs } : {}) };
+  CARDS.set(id, c); return c;
+}
 // Scribe card after a server restart (CARDS live only in memory, scribe.js remembers the unsettled ones in data/scribe.json)
 function refreshScribeCard(id) {
   const z = scribeCard(id); if (!z) return null;
   const k = CONV.get(z.conv), P = z.floor ? findFloor(z.floor) : null, s = k ? messages(k.id)[z.i] : null;
   if (!k || !P || s?.id !== id || s.status !== 'proposed') { resolveScribeCard(id, null); return null; }
-  const c = { conv: k.id, i: z.i, type: 'memory', run: { P }, target: 'notes', targetAbs: z.targetAbs, done: (yes, text) => resolveScribeCard(id, !!yes, text) };
+  const c = { conv: k.id, i: z.i, type: 'memory', run: { P }, target: 'notes', targetAbs: z.targetAbs, persist: false, done: (yes, text) => resolveScribeCard(id, !!yes, text) };
   CARDS.set(id, c); return c;
 }
 // Scribe after a turn (scribe.js): a memory card with target "notes" like from the propose_memory tool, but after the turn ends and without a waiting tool.
@@ -1151,7 +1230,7 @@ function addScribeCard(k, P, { text, file, reason }) {
   const cz = writeTarget(P, 'notes', file);
   if (cz.error) return { error: cz.error };
   const s = add(k, { type: 'memory', id: cardId('m'), text, target: 'notes', path: cz.path, fresh: cz.fresh, description: cz.description, status: 'proposed', source: 'scribe', ...(reason ? { reason: tail(reason, 200) } : {}) });
-  CARDS.set(s.id, { conv: k.id, i: s.i, type: 'memory', run: { P }, target: 'notes', targetAbs: cz.abs, done: (yes, t) => resolveScribeCard(s.id, !!yes, t) });
+  CARDS.set(s.id, { conv: k.id, i: s.i, type: 'memory', run: { P }, target: 'notes', targetAbs: cz.abs, persist: false, done: (yes, t) => resolveScribeCard(s.id, !!yes, t) });
   return { id: s.id, i: s.i, targetAbs: cz.abs, path: cz.path };
 }
 // turn excerpt for the Scribe: messages since the start of the run (run.iOd), steps of the lead and of delegated threads
@@ -1189,7 +1268,8 @@ function scribeAfterTurn(k, P, run) {
   } catch (e) { console.warn('scribe:', e.message); }
 }
 export function decideCard(id, d) {
-  const c = CARDS.get(id) || refreshScribeCard(id); if (!c) return { error: tl('server.card.noPending') };
+  const c = CARDS.get(id) || refreshScribeCard(id) || restoreCardInto(id); if (!c) return { error: tl('server.card.noPending') };
+  if (c.expired) return { error: tl('server.card.expired') };
   const k = CONV.get(c.conv), s = messages(k.id)[c.i], P = c.run.P;
   if (c.type === 'hire') {
     const targets = d.who === '*' ? s.candidates.filter((x) => x.status === 'proposed') : s.candidates.filter((x) => x.k === d.who && x.status === 'proposed');
@@ -1235,6 +1315,9 @@ export function decideCard(id, d) {
 const MODELS_AGENT = ['haiku', 'sonnet', 'opus', 'fable'];
 const aliasModel = (m) => { m = String(m || '').toLowerCase(); return MODELS_AGENT.find((x) => m === x || m.includes(x)) || null; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// quick_replies: 1 to 4 buttons { label (short), text (sent on click, default = label) }; empty labels are dropped
+export const normalizeQuickReplies = (replies) => (Array.isArray(replies) ? replies : []).map((x) => ({ label: tail(x?.label, 40), text: String(x?.text || '').trim().slice(0, 2000) }))
+  .filter((x) => x.label).map((x) => ({ label: x.label, text: x.text || x.label })).slice(0, 4);
 const cardId = (p) => p + Date.now().toString(36) + (++counter); // unique even after a server restart (cards stay in the history)
 const HOOK_TIME = 24 * 3600; // s: the card waits for a click
 
@@ -1393,7 +1476,15 @@ export function taskCard(id, card) {
 // Card "run in a new session" (message 'newSession', tool run_in_new_session): server.js (/api/new-session) starts a conversation through it via dispatch.js startTask.
 export function newSessionCard(id, kid) {
   const k = CONV.get(id), s = k && messages(k.id).find((x) => x?.type === 'newSession' && x.id === kid);
-  return s ? { s, floor: k.floor, edit: (change) => edit(k, s.i, change) } : null;
+  return s ? { s, floor: k.floor, edit: (change) => { edit(k, s.i, change); settleLaunchCard(k); } } : null;
+}
+// Launch cards (newSession, app) do not wait in the tool, so after the turn the conversation shows "waiting for you" while one is unclicked
+// (k.launchWait, set at the end of the turn). After Start / Open / No on the last one it goes back to done, if the turn did not end with a question.
+const launchCardOpen = (k) => messages(k.id).some((x) => (x?.type === 'newSession' || x?.type === 'app') && x.status === 'proposed');
+function settleLaunchCard(k) {
+  const z = LIVE.get(k.id);
+  if (!k.launchWait || z?.run || (z?.status || k.status) !== 'reply' || launchCardOpen(k)) return;
+  k.launchWait = undefined; setStatus(k, 'done');
 }
 
 // ---------- running a task in the Claude app (2026-11-16) ----------
@@ -1439,7 +1530,7 @@ export async function openInApp({ id, card: kid, prompt, no }) {
   const run = LIVE.get(k.id)?.run;
   if (no) {
     if (ks.status !== 'proposed') throw errorK(tl('server.app.cardResolved'));
-    edit(k, ks.i, { status: 'no' });
+    edit(k, ks.i, { status: 'no' }); settleLaunchCard(k);
     if (run?.pendingApp || run?.appPending) run.endWaitingApp?.(); // the user does not want it: no need to keep the CLI alive
     return { ok: true };
   }
@@ -1448,7 +1539,7 @@ export async function openInApp({ id, card: kid, prompt, no }) {
   const { url, trimmed } = appLink(text, ks.address, ks.cwd);
   if (!IS_MAC) throw errorK(tl('server.app.mac'), 501);
   await new Promise((resolve, reject) => execFile('open', [url], { timeout: 15000 }, (e, _o, se) => (e ? reject(errorK('Claude appka sa neotvorila: ' + (String(se).trim() || e.message), 500)) : resolve())));
-  edit(k, ks.i, { status: 'open', prompt: text, ...(trimmed ? { trimmed: true } : {}) });
+  edit(k, ks.i, { status: 'open', prompt: text, ...(trimmed ? { trimmed: true } : {}) }); settleLaunchCard(k);
   if (run?.appPending) run.waitOnApp(); // waiting for the reply is counted again from the click
   return { ok: true, trimmed, length: url.length };
 }
@@ -1493,7 +1584,7 @@ function toolsCity(run) {
       prompt: z.string().describe(tl('prompt.tool.team.prompt')),
     })).min(1).max(6) },
     async ({ candidates }) => {
-      const s = add(k, { type: 'hire', id: 'n' + (++counter), candidates: candidates.map((c) => {
+      const s = add(k, { type: 'hire', id: cardId('n'), candidates: candidates.map((c) => {
         const x = { k: slug(c.slug || c.name), name: c.name, emoji: c.emoji || '👤', role: c.role, reason: c.reason, skills: c.skills || [], prompt: c.prompt, status: 'proposed' };
         x.md = mdAgent(x, P); return x;
       }) });
@@ -1512,7 +1603,7 @@ function toolsCity(run) {
     async ({ text, target = 'rule', file }) => {
       const cz = writeTarget(P, target, file);
       if (cz.error) return { content: [{ type: 'text', text: tl('prompt.tool.memory.notShown', { error: cz.error }) }], isError: true };
-      const s = add(k, { type: 'memory', id: 'm' + (++counter), text, target, path: cz.path, fresh: cz.fresh, description: cz.description, status: 'proposed' });
+      const s = add(k, { type: 'memory', id: cardId('m'), text, target, path: cz.path, fresh: cz.fresh, description: cz.description, status: 'proposed' });
       const yes = await waitOnCard('memory', s, { targetAbs: cz.abs, target });
       return { content: [{ type: 'text', text: yes ? tl('prompt.tool.memory.added', { path: cz.path }) : tl('prompt.tool.memory.notGiven') }] };
     });
@@ -1583,6 +1674,20 @@ function toolsCity(run) {
       add(k, { type: 'newSession', id: 'n' + Date.now().toString(36) + (++counter), title: tail(nazov, 60), assignment: text, reason: tail(reason, 240), status: 'proposed' });
       return { content: [{ type: 'text', text: tl('prompt.tool.create.card') }] };
     });
+  // Quick replies (2026-12-01): small buttons under the last message when the agent waits for the user to do something outside the chat
+  // (delete a file, push, log in). A click sends the text as a normal user message; the client shows them only until the next user message. Does not wait.
+  const quickReplies = tool('quick_replies',
+    tl('prompt.tool.replies'),
+    { replies: z.array(z.object({
+      label: z.string().describe(tl('prompt.tool.replies.label')),
+      text: z.string().optional().describe(tl('prompt.tool.replies.text')),
+    })).min(1).max(4) },
+    async ({ replies }) => {
+      const r = normalizeQuickReplies(replies);
+      if (!r.length) return { content: [{ type: 'text', text: tl('prompt.tool.replies.empty') }], isError: true };
+      add(k, { type: 'replies', id: cardId('r'), replies: r });
+      return { content: [{ type: 'text', text: tl('prompt.tool.replies.shown') }] };
+    });
   // wake_when (2026-11-28): wait (server-side, no Claude) for a file / process of a detached job, then a new turn in this conversation. Does not wait for the user.
   const wakeWhen = tool('wake_when',
     tl('prompt.tool.wake'),
@@ -1642,7 +1747,7 @@ function toolsCity(run) {
       return r.error ? { content: [{ type: 'text', text: tl('prompt.tool.question.notSaved', { error: r.error }) }], isError: true }
         : { content: [{ type: 'text', text: tl('prompt.tool.question.saved', { id: r.id }) }] };
     });
-  const tools = P.virtual ? [viewConv, plan, showFile, startInNewSession, wakeWhen, ...(P.proposalTitle ? [proposeTitle] : []), ...(P.dispatch ? [proposeTasks] : []), ...(P.personalMail ? [personalMail] : []), ...(P.chronicler ? [question] : [])] : k.agent === 'lead' ? [proposeTeam, proposeMemory, viewConv, proposeTitle, plan, startInApp, startInNewSession, showFile, wakeWhen] : [proposeMemory, proposeTitle, plan, startInApp, showFile, wakeWhen]; // virtual floor: no hiring and no project memory
+  const tools = P.virtual ? [viewConv, plan, showFile, startInNewSession, wakeWhen, quickReplies, ...(P.proposalTitle ? [proposeTitle] : []), ...(P.dispatch ? [proposeTasks] : []), ...(P.personalMail ? [personalMail] : []), ...(P.chronicler ? [question] : [])] : k.agent === 'lead' ? [proposeTeam, proposeMemory, viewConv, proposeTitle, plan, startInApp, startInNewSession, showFile, wakeWhen, quickReplies] : [proposeMemory, proposeTitle, plan, startInApp, showFile, wakeWhen, quickReplies]; // virtual floor: no hiring and no project memory
   if (P.id === 'control-center') tools.push(restart);
   return createSdkMcpServer({ name: 'agentic', version: '1.0.0', alwaysLoad: true, timeout: 24 * 3600 * 1000, tools: tools });
 }
@@ -1655,7 +1760,8 @@ let RESTART = null;
 export const restartState = () => (RESTART ? { phase: RESTART.phase, pending: RESTART.pending, reason: RESTART.reason, from: RESTART.from, conv: RESTART.conv } : null);
 const notifyRestart = () => emit({ kind: 'control-center', restart: restartState() });
 const restartFile = () => path.join(DATA, 'restart.json');
-const runsExcept = (run) => [...LIVE.values()].filter((z) => z.run && z.run !== run && !z.run.appPending).length; // a run that only waits for a message from the Claude app (2026-11-16) does not hold up the restart
+const waitsOnCard = (run) => [...PENDING.values(), ...CARDS.values()].some((c) => c.run === run && c.persist !== false && pendingCards.TYPES.has(c.resolve ? 'approve' : c.type)); // the card survives the restart (2026-12-01)
+const runsExcept = (run) => [...LIVE.values()].filter((z) => z.run && z.run !== run && !z.run.appPending && !waitsOnCard(z.run)).length; // a run that only waits for a message from the Claude app (2026-11-16) does not hold up the restart
 const MAX_WAITING_REQUESTER = 90 * 1000; // the requester was told to end its turn; after that the server stops it
 
 // write everything deferred (debounce) right away, before the process ends
@@ -1664,12 +1770,13 @@ export function saveAll() {
   flushDeltas(); clearTimeout(saveT);
   fs.writeFileSync(CONV_FILE, JSON.stringify({ conversations: [...CONV.values()] }, null, 1));
   for (const id of [...messagesT.keys()]) saveMessages(id, true);
+  CLOSING = true;
 }
 
 // approval card (same as for tools: Allow / Deny; "Always" means just Allow here)
 function cardApproval(run, k, popis) {
   return new Promise((resolve) => {
-    const id = `p${++counter}`;
+    const id = cardId('p');
     const s = add(k, { type: 'approve', id, tool: 'mcp__agentic__restart_server', key: null, ...popis });
     const vybav = (decision, vysledok) => {
       if (!PENDING.has(id)) return;
@@ -1677,7 +1784,7 @@ function cardApproval(run, k, popis) {
       if (run.active && !pendingInRun(run)) setStatus(k, 'running');
       resolve(vysledok.behavior === 'allow' ? true : vysledok.message || false);
     };
-    PENDING.set(id, { floor: run.P.id, conv: k.id, resolve: vybav, enter: {}, key: null, run });
+    PENDING.set(id, { floor: run.P.id, conv: k.id, i: s.i, resolve: vybav, enter: {}, key: null, run, persist: false }); // a restart approval makes no sense after a restart
     setStatus(k, 'pending');
   });
 }
@@ -1711,13 +1818,13 @@ async function restartServer(run, k, reason) {
   return reply(tl('prompt.restart.passed', { output: sk.output.split('\n').at(-1) || tl('prompt.restart.withoutOutput'), other: RESTART.pending ? tl('prompt.restart.other', { n: RESTART.pending }) : '' }));
 }
 
-async function waitARestart(run) {
+async function waitARestart(run) { // run = null: restart from the Settings button (no requesting conversation)
   let free = null;
   for (;;) {
     const n = runsExcept(run);
     if (n !== RESTART.pending) { RESTART.pending = n; notifyRestart(); }
     if (!n) {
-      if (!run.active) break;
+      if (!run?.active) break;
       free ??= now();
       if (now() - free > MAX_WAITING_REQUESTER) { await stop(run.k.id); await new Promise((r) => setTimeout(r, 2000)); break; }
     } else free = null;
@@ -1726,6 +1833,23 @@ async function waitARestart(run) {
   RESTART.phase = 'end'; RESTART.pending = 0; notifyRestart();
   console.log(`--- ${new Date().toLocaleString('sk-SK')} reštart z centrály: ${RESTART.reason}`);
   endProcess(0);
+}
+
+// Restart button in Settings › Mac (2026-12-01): the same path as the restart_server tool (self-test, waiting for running turns, exit,
+// launchd starts the server again), without a conversation and without a card (the click with confirmation in the app is the approval; the
+// endpoint is only-click in server.js and banned for agents in CLICK_API). → { ok, pending } | { error, output? }
+export const restartAvailable = () => !!(ROOT && endProcess && IS_MAC && underLaunchd());
+export const runningTurns = () => runsExcept(null);
+export async function restartFromSettings() {
+  if (!ROOT || !endProcess || !IS_MAC || !underLaunchd()) return { error: tl('server.restart.notAvailable') };
+  if (RESTART) return { error: tl('server.restart.inProgress') };
+  RESTART = { conv: null, reason: tl('server.restart.fromSettings'), from: now(), phase: 'selftest', pending: 0 }; notifyRestart();
+  const sk = await serverSelftest(ROOT);
+  if (!sk.ok) { RESTART = null; notifyRestart(); return { error: tl('server.restart.selftestFailed', { code: sk.code }), output: sk.output.slice(-2000) }; }
+  RESTART.phase = 'pending'; RESTART.pending = runsExcept(null); notifyRestart();
+  console.log(`--- ${new Date().toLocaleString('sk-SK')} reštart z Nastavení: skúška prešla, čaká na ${RESTART.pending} ťahov`);
+  waitARestart(null).catch((e) => { console.error('reštart:', e); RESTART = null; notifyRestart(); });
+  return { ok: true, pending: RESTART.pending };
 }
 
 // after start: message to the conversation that requested the restart (via resume of the same session). The record is deleted at once so it does not repeat.
@@ -1878,7 +2002,7 @@ async function promptPre(P, k) {
 const modelContext = (model) => (/\[1m\]|opus-(4-[6-9]|5)|sonnet-(4-6|5)|fable|mythos|haiku-5/.test(model || '') ? 1_000_000 : 200_000);
 
 // afterEnd (server only, e.g. sorting.js): called after the turn ends with { status, text } (conversation status, last reply)
-export async function sendMessage({ id, floor, agent = 'lead', text, images, attachments, model, effort, mode, ultracode, afterEnd, title, when, deliberate, subfolder }) {
+export async function sendMessage({ id, floor, agent = 'lead', text, images, attachments, model, effort, mode, ultracode, afterEnd, title, titleTemp, when, deliberate, subfolder }) {
   text = String(text || '').trim();
   const obr = verifyImages(images), pr = verifyAttachments(attachments);
   if (!text && !obr.length && !pr.length) throw Object.assign(new Error(tl('server.edit.blank')), { code: 400 });
@@ -1909,14 +2033,14 @@ export async function sendMessage({ id, floor, agent = 'lead', text, images, att
       cwd = nfc(path.join(P.path, rel));
     }
     k = { id: novId(), sid: null, cwd, floor: P.id, agent, title: title ? tail(title, 60) : tail(text || (pr.length ? pr.map((p) => p.title).join(', ') : obr.length > 1 ? `${obr.length} screenshots` : 'Screenshot'), 60), parent: null, created: now(), changed: now(), context: 0, status: 'none', count: 0 };
-    if (!title && typeof afterEnd !== 'function' && (!P.virtual || P.proposalTitle) && !text.startsWith('/')) k.titleProposal = 'pending'; // title proposal (propose_title)
+    if ((!title || titleTemp === true) && typeof afterEnd !== 'function' && (!P.virtual || P.proposalTitle) && !text.startsWith('/')) k.titleProposal = 'pending'; // title proposal (propose_title); titleTemp = a provisional title from the client (new conversation from the expensive-continuation bar), the agent still names it and renames it every 3 messages
     if (typeof afterEnd === 'function') k.scheduled = true; // run of a scheduled server task (agentRun): the hook may have a stricter writeOnlyRun
     CONV.set(k.id, k); MESSAGES.set(k.id, []); saveConv();
   }
   const bezici = LIVE.get(k.id)?.run;
   // during a run only from the app (when 'next' / 'now'), scheduled server tasks (afterEnd) get 409 as before
   if (bezici && (!['next', 'now'].includes(when) || afterEnd)) throw Object.assign(new Error(tl('server.send.working')), { code: 409 });
-  if (validModel(model)) k.model = model; // the choice applies to this conversation until you change it
+  if (validModel(model)) k.model = validModel(model); // the choice applies to this conversation until you change it
   if (validEffort(effort)) k.effort = effort;
   if (validMode(mode)) k.mode = mode;
   if (typeof ultracode === 'boolean' && ultracode !== !!k.ultracode) { // Ultra Code (2026-11-18): workflows with subagents, applies to the whole session
@@ -2101,8 +2225,10 @@ async function startTurn(k, P, text, obr = [], pr = [], afterEnd = null, { resum
     clearTimeout(guard); clearTimeout(run.appTime); run.appPending = false; if (z.app) z.app = false; endInput();
     run.active = false; flushDeltas();
     writeUsage(run); k.endTurn = now(); // background employees finishing, stopped turn
-    for (const [id, c] of PENDING) if (c.run === run) c.resolve('zrušené', { behavior: 'deny', message: tl('server.action.cancelled') });
-    for (const [id, c] of CARDS) if (c.run === run) { CARDS.delete(id); const kk = CONV.get(c.conv); edit(kk, c.i, c.type === 'memory' ? { status: 'no' } : ['deleg', 'cap', 'questions'].includes(c.type) ? { status: 'cancelled' } : { cancelled: true }); }
+    if (!CLOSING) { // process exit: cards stay pending for the restart (pending-cards.js)
+      for (const [id, c] of PENDING) if (c.run === run) c.resolve('zrušené', { behavior: 'deny', message: tl('server.action.cancelled') });
+      for (const [id, c] of CARDS) if (c.run === run) { CARDS.delete(id); edit(CONV.get(c.conv), c.i, CANCEL_EDIT(c.type)); }
+    }
     for (const kid of new Set([k.id, ...run.children])) { // close unfinished texts and steps
       const sp = messages(kid);
       for (const s of sp) { if (s.writing) edit(CONV.get(kid), s.i, { writing: false }); if (s.type === 'steps' && s.running) edit(CONV.get(kid), s.i, { running: false }); }
@@ -2113,7 +2239,10 @@ async function startTurn(k, P, text, obr = [], pr = [], afterEnd = null, { resum
     if (error && !run.stopped) add(k, { type: 'info', text: `⚠️ ${error}`, error: true });
     if (run.stopped) add(k, { type: 'info', text: tl('server.send.stopped') });
     const last = messages(k.id).filter((s) => s.type === 'assistant').at(-1);
-    const status = run.error || (error && !run.stopped) ? 'error' : run.stopped ? 'none' : !afterEnd && !k.scheduled && last && /\?[\s*_)"“”»]*$/.test(last.text) && !isOffer(last.text) && last.i > messages(k.id).length - 3 ? 'reply' : 'done';
+    const asks = !afterEnd && !k.scheduled && last && /\?[\s*_)"“”»]*$/.test(last.text) && !isOffer(last.text) && last.i > messages(k.id).length - 3;
+    const cardWaits = !afterEnd && launchCardOpen(k); // run_in_new_session / run_in_claude_app card not clicked yet: waits for the user (2026-11-30)
+    const status = run.error || (error && !run.stopped) ? 'error' : run.stopped ? 'none' : asks || cardWaits ? 'reply' : 'done';
+    k.launchWait = status === 'reply' && cardWaits && !asks ? true : undefined;
     z.run = null; setStatus(k, status);
     saveMessages(k.id, true); for (const kid of run.children) saveMessages(kid, true);
     if (afterEnd) { try { afterEnd({ status, text: last?.text || '' }); } catch (e) { console.error('afterEnd:', e); } }
@@ -2224,7 +2353,7 @@ function interruptForQueue(run) {
   // between turns (background employees still running) the message goes as the next turn by itself, interrupt could stop them
   if (run.betweenTurns) return true;
   for (const c of PENDING.values()) if (c.run === run) c.resolve('zrušené', { behavior: 'deny', message: tl('prompt.deny.interrupted'), interrupt: true });
-  for (const [kid, c] of CARDS) if (c.run === run) { CARDS.delete(kid); c.done(c.type === 'hire' ? [] : false); }
+  for (const [kid, c] of CARDS) if (c.run === run) { CARDS.delete(kid); edit(CONV.get(c.conv), c.i, CANCEL_EDIT(c.type)); c.done(c.type === 'hire' ? [] : false); }
   run.q?.interrupt().catch(() => {});
   return true;
 }
@@ -2429,7 +2558,7 @@ export async function stop(id) {
   }
   ozvi(k);
   for (const c of PENDING.values()) if (c.run === run) c.resolve('zrušené', { behavior: 'deny', message: tl('prompt.deny.stopped'), interrupt: true });
-  for (const [kid, c] of CARDS) if (c.run === run) { CARDS.delete(kid); c.done(c.type === 'hire' ? [] : false); }
+  for (const [kid, c] of CARDS) if (c.run === run) { CARDS.delete(kid); edit(CONV.get(c.conv), c.i, CANCEL_EDIT(c.type)); c.done(c.type === 'hire' ? [] : false); }
   // The turn already ended (the result came), the CLI lives only because of a background process (dev server via run_in_background,
   // background employee): interrupt has nothing to interrupt and the run would end only with that process (2026-11-12 Blízko: 30 min).
   // Stop = close the CLI together with the background processes.

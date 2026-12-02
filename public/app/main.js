@@ -2,11 +2,11 @@
 // Created by splitting the prototype public/dizajn-v12d.html (phase 1). Module map: brain Projekty/mesto-agentov/technika.md.
 import { waitForUnlock } from './lock.js'; // first: wraps fetch with the card key before any other module uses it
 import { active, focusConv, hover, city, setState, workroom, DISTRICT, selectedAgent } from './state.js';
-import { $, esc, ago, STANDALONE } from './utils.js';
+import { $, esc, ago, STANDALONE, CALM } from './utils.js';
 import { BUILDINGS, HOME, HOME_BUILDINGS, HOME_TEAM } from './demo-data.js';
 import { M, loadModules } from './modules.js';
 import { WORLD, tickWorld, createWorld } from './world.js';
-import { clock, labelRenderer, renderer } from './scene-base.js';
+import { clock, labelRenderer, renderer, PR_LIMIT } from './scene-base.js';
 import { initPanel, setCrumbs, refreshPanel, refreshTeam, selectAgent, selectHouseAgent } from './panel.js';
 import { addressReady, readAddress, initNavigation, setSkin, openAddress, enterInterior, enterFloor } from './navigation.js';
 import { PERF } from './perf.js';
@@ -113,7 +113,7 @@ $('panel').addEventListener('pointerleave', () => (panelMouse = false));
 // Shadows in the city are recomputed once a second (the sun moves slowly), more often when the mouse moves.
 let lastSnapshot = 0, lastEnter = performance.now(), lastShadow = 0, lastScene = null;
 for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) addEventListener(ev, () => (lastEnter = performance.now()), { passive: true, capture: true });
-const PR_MAX = Math.min(devicePixelRatio, 1.5); let prNow = PR_MAX, lastCamera = '', lastBadges = null;
+const PR_MAX = PR_LIMIT; let prNow = PR_MAX, lastCamera = '', lastBadges = null;
 // 2026-11-10 power-saving mode: window in the background (without focus) or 90 s without movement = drawn only once per 2 s, immediately on a state change
 // (WORLD, conversations). When someone waits for approval 4 frames/s (red blinking), when someone works 2 (green pulsing).
 // On battery (Battery API, not in Safari) at most 30 frames/s even when working with the mouse.
@@ -136,7 +136,7 @@ function tick(now = performance.now()) {
   const calm = now - lastEnter, saving = !document.hasFocus() || calm >= 90000;
   const status = `${WORLD.version}|${CONV_STORE.ver}|${DISTRICT}`; if (status !== lastStatus) { lastStatus = status; lastChange = now; } // state change = draw right away (and smoothly for a while)
   const fps = saving ? (now - lastChange < 1500 ? 15 : agentStatus()) : Math.min(calm < 4000 ? 60 : 30, onBattery ? 30 : 60);
-  const pr = Math.min(PR_MAX, calm < 4000 ? 1.5 : calm < 90000 ? 1.25 : 1);
+  const pr = CALM ? PR_MAX : Math.min(PR_MAX, calm < 4000 ? 1.5 : calm < 90000 ? 1.25 : 1); // calm demo: always sharp
   if (pr !== prNow) { prNow = pr; renderer.setPixelRatio(pr); }
   if (now - lastSnapshot < 1000 / fps - 3) return;
   lastSnapshot = now;

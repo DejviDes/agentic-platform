@@ -8,6 +8,10 @@
 
 > Status: **alpha**. Runs locally on your computer, on your own Claude subscription. The interface is in English, with a switch to Slovak.
 
+[![Watch the 1-minute video on YouTube: Claude Code agents as a 3D city](docs/images/video-main.png)](https://youtu.be/mGIIiUIrGs0)
+
+*Watch the 1-minute video on YouTube.*
+
 ![The city with demo data: the buildings Study, Work, Projects and the Control center with the Brain in the middle, on the right the task status with one task waiting for approval](docs/images/city-demo.png)
 
 *Screenshot from the built-in demo data (the app shows a sample city when no server is running).*

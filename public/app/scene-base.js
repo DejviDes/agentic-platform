@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { dayState } from './daylight.js';
+import { CALM } from './utils.js';
 
 // =====================================================================
 // SKINS
@@ -21,7 +22,8 @@ export function chooseSkin() { skin = SKINS.a; renderer.toneMappingExposure = 0.
 // RENDERER + helpers
 // =====================================================================
 export const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // v11b: on Retina 1.5× instead of 2× (44 % fewer pixels)
+export const PR_LIMIT = CALM ? devicePixelRatio : Math.min(devicePixelRatio, 1.5); // v11b: on Retina 1.5× instead of 2× (44 % fewer pixels); calm demo (promo recording) keeps the full ratio
+renderer.setPixelRatio(PR_LIMIT);
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;

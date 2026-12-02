@@ -4,6 +4,7 @@
 
 
 import { t as T, language } from './i18n.js';
+import { CALM, CALM_FEW } from './utils.js';
 
 // Proper names of the demo are written in Slovak; in English they are translated by this map (ids such as 'Second Brain' and
 // 'Dispečing' stay, the app and the server use them as floor keys). 'Riadiaca centrála' is shown as 'Control center' in the demo
@@ -44,8 +45,16 @@ const localizeBuildings = (list) => (EN ? list.map((b) => ({ ...b, title: N(b.ti
 // from the server (real folders, phase 2) or from DEMO_BUILDINGS (demo mode, the server does not respond).
 // slot = tower position in the city (0 left at the back, 1 right at the back, 2 center at the back, 3 and 4 at the edges), position = its coordinates in the old city.
 export const BUILDINGS = [];
+// Fewer buildings (?demo&calm=few, utils.js CALM_FEW): three towers with 2 to 4 floors and the Brain, without the control center; the other tasks are thinned out in world.js
+const CALM_FLOORS = { studium: ['Algoritmy', 'Databázy', 'Diplomovka', 'Angličtina'], work: ['Webstránka', 'Mobilná appka', 'E-shop'], projekty: ['Blog', 'Recepty'] };
+// Calm demo (?demo&calm, promo recording): the waiting floor is the Thesis with a team of 5 (Databases has only the lead and one agent and looks empty in the office)
+const CALM_STATUS = { Diplomovka: 'pending', 'Databázy': 'work' };
+const calmStatus = (list) => (!CALM ? list : list.map((b) => (!b.floors ? b : { ...b, floors: b.floors.map((f) => (CALM_STATUS[f.n] ? { ...f, status: CALM_STATUS[f.n] } : f)) })));
+const calmDemo = (list0) => { const list = calmStatus(list0); return (!CALM_FEW ? list : list.filter((b) => b.key !== 'control-center').map((b) => (!CALM_FLOORS[b.key] ? b : {
+  ...b, floors: b.floors.filter((f) => CALM_FLOORS[b.key].includes(f.n)), archive: [],
+  rows: b.key === 'work' ? [[T('app.data.mostActive'), 'Webstránka · 26 sessions'], [T('app.data.now_running'), 'Mobilná appka']] : b.rows }))) };
 // Demo: invented buildings and projects
-export const DEMO_BUILDINGS = localizeBuildings([
+export const DEMO_BUILDINGS = localizeBuildings(calmDemo([
   { key: 'studium', title: 'Štúdium', color: '#4f7cff', slot: 0, position: [-14, -15], floors: [
     { n: 'Diplomovka', description: T('app.data.diplomova_work'), status: 'work', sessions: 33 }, { n: 'Algoritmy', description: T('app.data.zapisky_a_cvicenia'), status: 'none', sessions: 10 }, { n: 'Databázy', description: T('app.data.project_z_databaz'), status: 'pending', sessions: 19 },
     { n: 'Angličtina', description: T('app.data.preparation_na_exam'), status: 'none', sessions: 8 }, { n: 'Štatistika', description: T('app.data.zadania_a_data'), status: 'none', sessions: 4 }, { n: 'Seminár', description: T('app.data.presentation'), status: 'none', sessions: 2 } ],
@@ -62,7 +71,7 @@ export const DEMO_BUILDINGS = localizeBuildings([
     rows: [[T('app.data.mostActive'), 'Blog · 14 sessions'], [T('app.data.now_running'), 'Blog']] },
   { key: 'brain', title: T('app.city.brain'), color: '#2bb68a', pavilion: true, floors: [{ n: 'Second Brain', description: T('app.data.second_brain'), status: 'work', sessions: 182 }, { n: 'Univerzál', description: T('app.data.universal_chat_outside_projects'), status: 'none', sessions: 0, id: 'brain/universal', lead: { name: 'Tajomník', emoji: '🗂️', role: T('app.data.universal_asistent_things_outside_project') } }] },
   { key: 'control-center', title: T('app.city.controlCenter'), color: '#8c949e', pavilion: true, controlCenter: true, dispatch: { n: 'Dispečing', id: 'control-center/dispatch' }, floors: [{ n: 'Riadiaca centrála', description: T('app.data.app_city'), status: 'work', sessions: 3 }, { n: 'Dispečing', description: T('app.data.splits_your_free_text_na_tasks_pre_p'), status: 'none', sessions: 0, id: 'control-center/dispatch', lead: { name: 'Dispečer', emoji: '📋', role: T('app.data.splits_free_text_na_tasks_a_priradi_') } }] },
-]);
+]));
 const LEAD = (u, tool = 'calendar') => ({ name: T('app.data.lead'), role: T('app.data.splits_tasks_a_checks_vystupy'), emoji: '🧭', tasks: u || [T('app.data.plan_na_week'), T('app.data.check_vystupov')], tool, key: ['tím', 'total', 'celé', 'naplánuj', 'plán'] });
 const TEAMS = {
   'Diplomovka': [LEAD([T('app.data.plan_chapters'), T('app.data.check_citacii')]),
@@ -109,9 +118,30 @@ const PROJECT_TEAM_SK = [LEAD(), { name: 'Developer', role: T('app.data.code_a_d
   { name: 'Dizajn', role: T('app.data.proposal_obrazoviek'), emoji: '🎨', tasks: [T('app.data.proposal_screens')], key: ['design', 'figm', 'návrh'], tool: 'figma' }, { name: 'Poznámky', role: T('app.data.readme_a_decisions'), emoji: '📝', tasks: [T('app.data.write_decisions')], key: ['poznám', 'readme', 'rozhodnut'] }];
 const PROJECT_TEAM = PROJECT_TEAM_SK.map(localizeAgent);
 const TEAMS_LOCAL = Object.fromEntries(Object.entries(TEAMS).map(([k, v]) => [N(k), v.map(localizeAgent)]));
-export const teamFor = (n, building) => TEAMS_LOCAL[n] || (building === N('Projekty') ? PROJECT_TEAM : (building === N('Práca')
+const TEAMS_DEMO = new URLSearchParams(location.search).has('teams'); // City & Teams promo (demo-chat.js): Portfolio is an empty floor (only the lead), the interview builds its team
+export const teamFor = (n, building) => (TEAMS_DEMO && n === N('Portfólio') ? [LEAD()] : null) || TEAMS_LOCAL[n] || (building === N('Projekty') ? PROJECT_TEAM : (building === N('Práca')
   ? [LEAD(), { name: 'Developer', role: T('app.data.code_a_deployment'), emoji: '💻', tasks: [T('app.data.fix_errors'), T('app.data.new_feature')], key: ['kód', 'errors', 'funkci', 'nasad'], tool: 'github', request: [T('app.data.start_command'), 'npm', '$ npm test'] }, { name: 'Dokumentácia', role: T('app.data.guides_a_protokoly'), emoji: '📚', tasks: [T('app.data.guide_pre_pouzivatelov')], key: ['návod', 'document'] }]
   : [LEAD(undefined, 'calendar'), { name: 'Poznámky', role: T('app.data.notes_do_brain'), emoji: '📝', tasks: [T('app.data.notes_z_lectures'), T('app.data.summary_week')], key: ['poznám', 'summarize'], request: [T('app.data.write_file'), 'poznamky/zhrnutie.md', T('app.data.diff_summary')] }]).map(localizeAgent));
+// Demo of the dispatch (dispatch.js, panel.js): a task with several parts ("Prepare the release: update the docs, fix the login bug and write the blog post") is split
+// across floors and agents. Used only in demo mode, the real split comes from the server (propose_tasks). Floor and agent are given by their Slovak demo names.
+const SPLIT_PARTS = [
+  { words: ['doc', 'dokument', 'návod', 'readme'], floor: 'Webstránka', agent: 'Dokumentácia' },
+  { words: ['login', 'prihlás', 'bug', 'chyb'], floor: 'E-shop', agent: 'Developer' },
+  { words: ['blog', 'post', 'článok', 'príspev'], floor: 'Blog', agent: 'Redaktor' },
+  { words: ['test', 'scenár'], floor: 'Webstránka', agent: 'Tester' },
+];
+// → null or { goal, parts: [{ title, word, floor, agent }] } (at least two parts that belong to different teams); the agent key = the name (demo agents have no k)
+export function demoSplit(text) {
+  const colon = text.indexOf(':'), goal = colon > 0 ? text.slice(0, colon).trim() : '', rest = colon > 0 ? text.slice(colon + 1) : text;
+  const sep = EN ? /\s*(?:,|;|\s+and\s+)\s*/i : /\s*(?:,|;|\s+and\s+|\s+a\s+|\s+aj\s+)\s*/i;
+  const parts = [];
+  for (const raw of rest.split(sep)) {
+    const part = raw.trim().replace(/^(?:and|a|aj)\s+/i, '').replace(/[.!]+$/, ''), low = part.toLowerCase();
+    const m = part && SPLIT_PARTS.find((x) => x.words.some((w) => low.includes(w)));
+    if (m) parts.push({ title: part[0].toUpperCase() + part.slice(1), word: m.words.find((w) => low.includes(w)), floor: N(m.floor), agent: N(m.agent) });
+  }
+  return parts.length >= 2 && new Set(parts.map((x) => x.floor + x.agent)).size >= 2 ? { goal, parts } : null;
+}
 // floor keywords for the router
 export const WORDS = renameKeys({
   'Diplomovka': ['diplom', 'chapters', 'literatúr', 'citáci', 'obhajob'], 'Algoritmy': ['algoritm', 'rekurz', 'zložitosť', 'skúšk'], 'Databázy': ['databáz', 'sql'], 'Angličtina': ['anglič', 'skúška z angl'], 'Štatistika': ['štatist', 'dáta'],

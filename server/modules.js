@@ -8,7 +8,7 @@
 //   floor(id)   virtual floor by id (or null) for findFloor
 //   floors()    list [{ id, n, lead }] of the module's virtual floors for /api/world (field `home`)
 //   selftest    floor ids that `node server.js --selftest` must find
-//   set(c)      the module's schedulers and state, c = { data, emit, sendMessage, stop, push } (not called in --selftest)
+//   set(c)      the module's schedulers and state, c = { data, emit, sendMessage, stop, floors, push } (not called in --selftest)
 //   start(c)    steps after server start, c = { handler } (e.g. the mobile gateway); may return a Promise
 //   handle(c)   the module's HTTP routes, c = { req, res, url, post, path, q, body, bodyBin, json }; true = handled
 // The list of module files is in product/variants.json (modules.<key>.files); every new module file is added there too.
